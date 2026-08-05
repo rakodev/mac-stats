@@ -99,6 +99,14 @@ class UserPreferencesManager: ObservableObject {
     }
     
     private func updateLaunchAtLogin() {
+        // `SMAppService.mainApp` registers whichever bundle is running, so a dev build would ask
+        // macOS to launch a DerivedData build product at every login. The preference is still
+        // stored, it just takes effect for the installed app. See BuildInfo.
+        guard !BuildInfo.isDevBuild else {
+            print("Skipping login item update for a dev build (\(BuildInfo.bundleIdentifier))")
+            return
+        }
+
         let shouldEnable = launchAtLogin
         DispatchQueue.global(qos: .utility).async {
             do {

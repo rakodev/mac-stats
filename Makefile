@@ -21,7 +21,9 @@ clean:
 	@rm -rf build/
 	@rm -rf DerivedData/
 	@rm -rf ~/Library/Developer/Xcode/DerivedData/MacStats-*
-	@pkill -f MacStats || true
+	@# Dev builds only. A bare `pkill -f MacStats` also killed an installed release copy, which
+	@# make clean has no business stopping.
+	@pkill -f "DerivedData/MacStats-.*/Contents/MacOS/MacStats" || true
 	@echo "✅ Clean completed!"
 
 # Run the application (with clean build)

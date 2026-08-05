@@ -2,9 +2,6 @@
 
 set -euo pipefail
 
-# Kill any existing MacStats processes
-pkill -f MacStats 2>/dev/null || true
-
 # Build the app if needed
 make dev
 
@@ -26,6 +23,11 @@ if [ -z "$BUILD_PATH" ]; then
 fi
 
 echo "🚀 Starting MacStats from: $BUILD_PATH"
+
+# Stop the previous dev build only, by its exact path. A broad `pkill -f MacStats` also killed an
+# installed release copy running from /Applications, which is not ours to stop: a Debug build has
+# its own bundle id (com.macstats.app.dev) precisely so the two can run side by side.
+pkill -f "$BUILD_PATH/Contents/MacOS/" 2>/dev/null || true
 
 # Open the app
 open "$BUILD_PATH"

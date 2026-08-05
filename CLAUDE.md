@@ -15,12 +15,29 @@ make dev      # Debug build via xcodebuild (dev-build.sh)
 make run      # clean + dev build, then launch the app from DerivedData (run.sh)
 make build    # Release build, sign, notarize, staple, produce ZIP/DMG (build.sh)
 make release  # Full release: version bump, git tag, GitHub release, Homebrew tap (build.sh release)
-make clean    # Remove build/, DerivedData, kill running MacStats process
+make clean    # Remove build/, DerivedData, kill the dev MacStats process
 ```
 
 There is no automated test target. Verification is manual: build, launch, and compare values against Activity Monitor (see Verification below).
 
-To iterate quickly on code, `make run` rebuilds and relaunches. `run.sh` finds the built `.app` under `~/Library/Developer/Xcode/DerivedData` and `open`s it, killing any existing MacStats process first.
+To iterate quickly on code, `make run` rebuilds and relaunches. `run.sh` finds the built `.app` under `~/Library/Developer/Xcode/DerivedData` and `open`s it, first killing any process running from that same path. Neither script may go back to a bare `pkill -f MacStats`: that also killed the user's installed copy in `/Applications`, which is not ours to stop.
+
+## Dev and release builds side by side
+
+The Debug configuration builds as `com.macstats.app.dev` (display name "Mac Stats Dev"); only Release uses `com.macstats.app`. `BuildInfo.isDevBuild` is the single check, and two things depend on it:
+
+- **Automation grant.** The popover drives Activity Monitor with an Apple event, and macOS keys that consent on the bundle id plus the code signing requirement recorded when it was granted. A dev build sharing the release id would either steal the grant or be refused while System Settings still shows MacStats as allowed.
+- **Login item.** `SMAppService.mainApp` registers whichever bundle is running, so a dev build would ask macOS to launch a DerivedData build product at every login, and that path stops existing the next time the build folder is cleaned. Dev builds therefore never register a login item at all.
+
+Only one copy of the release app should exist, in `/Applications`. Extra copies under one bundle id break the Automation grant, show up as duplicate entries in Spotlight, and let a stale copy claim the login item. `build.sh` deletes and unregisters `build/export/MacStats.app` after packaging it (`--keep-export` opts out). To check the machine:
+
+```bash
+mdfind "kMDItemCFBundleIdentifier == 'com.macstats.app'"
+```
+
+## Signing rules
+
+`build.sh` re-signs the exported app to pin the designated requirement, and that re-sign MUST pass `--entitlements`: `codesign --force` replaces the signature wholesale, so omitting it ships an app with no entitlements at all. Every release up to 0.1.4 did exactly that. The build now fails if the shipped signature is missing the declared entitlements or carries debug-only `get-task-allow`. Never change the pinned requirement or the release bundle id: together they are what keeps a user's Automation consent valid across upgrades.
 
 ## Architecture
 

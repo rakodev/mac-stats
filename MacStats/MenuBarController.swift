@@ -379,41 +379,48 @@ class MenuBarController: NSObject, ObservableObject {
     
     // MARK: - Activity Monitor Integration
     static func openActivityMonitorCPU() {
-        let script = """
-        tell application "Activity Monitor"
-            activate
-            set view of front window to CPU
-        end tell
-        """
-        
-        if let appleScript = NSAppleScript(source: script) {
-            appleScript.executeAndReturnError(nil)
-        }
+        openActivityMonitor(view: "CPU")
     }
-    
+
     static func openActivityMonitorMemory() {
-        let script = """
-        tell application "Activity Monitor"
-            activate
-            set view of front window to Memory
-        end tell
-        """
-        
-        if let appleScript = NSAppleScript(source: script) {
-            appleScript.executeAndReturnError(nil)
-        }
+        openActivityMonitor(view: "Memory")
     }
-    
+
     static func openActivityMonitorDisk() {
+        openActivityMonitor(view: "Disk")
+    }
+
+    /// Open Activity Monitor on the tab matching the metric the user clicked.
+    ///
+    /// `set view of front window` is a scripting command, so the first use asks the user for
+    /// permission to control Activity Monitor and it fails if they refuse or if there is no front
+    /// window yet. The error used to be discarded, which meant the click did nothing at all and
+    /// gave no clue why. Falling back to opening the app plainly needs no permission, so the click
+    /// always gets the user to Activity Monitor even if it cannot pick the tab.
+    ///
+    /// `view` is an AppleScript constant (CPU, Memory, Disk), not a string, so it is interpolated
+    /// bare. Only the three fixed values above are ever passed in.
+    private static func openActivityMonitor(view: String) {
         let script = """
         tell application "Activity Monitor"
             activate
-            set view of front window to Disk
+            set view of front window to \(view)
         end tell
         """
-        if let appleScript = NSAppleScript(source: script) {
-            appleScript.executeAndReturnError(nil)
-        }
+
+        var scriptError: NSDictionary?
+        NSAppleScript(source: script)?.executeAndReturnError(&scriptError)
+        guard let scriptError else { return }
+
+        print("Could not switch Activity Monitor to \(view): \(scriptError[NSAppleScript.errorMessage] ?? scriptError)")
+        openActivityMonitorWithoutScripting()
+    }
+
+    private static func openActivityMonitorWithoutScripting() {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.ActivityMonitor") else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
     
     // MARK: - Project Page

@@ -4,8 +4,11 @@
 # This script builds, signs, notarizes, and optionally releases the app
 #
 # Usage:
-#   ./build.sh          # Build only (will prompt if you want to release)
-#   ./build.sh release  # Build and create a GitHub release
+#   ./build.sh                       # Build only (will prompt if you want to release)
+#   ./build.sh release               # Build and create a GitHub release (interactive)
+#   ./build.sh release --version=0.1.5 --notes="..."
+#                                    # Same, without the fzf/read prompts
+#   ./build.sh --keep-export         # Keep build/export/MacStats.app instead of removing it
 
 set -e
 
@@ -16,6 +19,7 @@ CONFIGURATION="Release"
 ARCHIVE_PATH="./build/MacStats.xcarchive"
 EXPORT_PATH="./build/export"
 APP_PATH="./build/export/MacStats.app"
+ENTITLEMENTS_PATH="./MacStats/MacStats.entitlements"
 ZIP_PATH="./build/MacStats.zip"
 DMG_PATH="./build/MacStats-Installer.dmg"
 
@@ -43,6 +47,24 @@ NC='\033[0m' # No Color
 
 CREATE_RELEASE=false
 NEW_VERSION=""
+RELEASE_NOTES=""
+
+# Keep the exported bundle on disk for inspection instead of removing it after packaging.
+# `--version=` and `--notes=` pre-answer the two interactive prompts below so a release can be
+# driven non-interactively; everything else about the flow is unchanged.
+KEEP_EXPORT=false
+for arg in "$@"; do
+    case "$arg" in
+        --keep-export) KEEP_EXPORT=true ;;
+        --version=*) NEW_VERSION="${arg#*=}" ;;
+        --notes=*) RELEASE_NOTES="${arg#*=}" ;;
+    esac
+done
+
+if [ -n "$NEW_VERSION" ] && ! [[ "$NEW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo -e "${RED}❌ --version must look like X.Y.Z (got: ${NEW_VERSION})${NC}"
+    exit 1
+fi
 
 # Check if release mode is requested via parameter
 if [ "$1" = "release" ]; then
@@ -148,28 +170,33 @@ if [ "$CREATE_RELEASE" = true ]; then
 
     echo ""
     echo -e "${CYAN}Current version: ${YELLOW}v${LATEST_VERSION}${NC}"
-    echo -e "${CYAN}Select new version:${NC}"
 
-    # Version selection with fzf
-    VERSION_CHOICE=$(echo -e "patch → v${NEXT_PATCH}\nminor → v${NEXT_MINOR}\nmajor → v${NEXT_MAJOR}\ncustom" | fzf --height=7 --reverse --prompt="Version: ")
+    if [ -n "$NEW_VERSION" ]; then
+        echo -e "${CYAN}Version given on the command line${NC}"
+    else
+        echo -e "${CYAN}Select new version:${NC}"
 
-    case "$VERSION_CHOICE" in
-        "patch"*) NEW_VERSION="$NEXT_PATCH" ;;
-        "minor"*) NEW_VERSION="$NEXT_MINOR" ;;
-        "major"*) NEW_VERSION="$NEXT_MAJOR" ;;
-        "custom")
-            echo -e "${CYAN}Enter custom version (without 'v' prefix):${NC}"
-            read -r NEW_VERSION
-            if [ -z "$NEW_VERSION" ]; then
-                echo -e "${RED}❌ Version cannot be empty${NC}"
+        # Version selection with fzf
+        VERSION_CHOICE=$(echo -e "patch → v${NEXT_PATCH}\nminor → v${NEXT_MINOR}\nmajor → v${NEXT_MAJOR}\ncustom" | fzf --height=7 --reverse --prompt="Version: ")
+
+        case "$VERSION_CHOICE" in
+            "patch"*) NEW_VERSION="$NEXT_PATCH" ;;
+            "minor"*) NEW_VERSION="$NEXT_MINOR" ;;
+            "major"*) NEW_VERSION="$NEXT_MAJOR" ;;
+            "custom")
+                echo -e "${CYAN}Enter custom version (without 'v' prefix):${NC}"
+                read -r NEW_VERSION
+                if [ -z "$NEW_VERSION" ]; then
+                    echo -e "${RED}❌ Version cannot be empty${NC}"
+                    exit 1
+                fi
+                ;;
+            *)
+                echo -e "${RED}❌ No version selected${NC}"
                 exit 1
-            fi
-            ;;
-        *)
-            echo -e "${RED}❌ No version selected${NC}"
-            exit 1
-            ;;
-    esac
+                ;;
+        esac
+    fi
 
     echo -e "${GREEN}✅ New version: v${NEW_VERSION}${NC}"
     echo ""
@@ -177,8 +204,10 @@ if [ "$CREATE_RELEASE" = true ]; then
     # -------------------------------------------------------------------------
     # Release notes (prompt now so no interaction needed at the end)
     # -------------------------------------------------------------------------
-    echo -e "${CYAN}Enter release notes (press Enter for default, or type custom notes):${NC}"
-    read -r RELEASE_NOTES
+    if [ -z "$RELEASE_NOTES" ]; then
+        echo -e "${CYAN}Enter release notes (press Enter for default, or type custom notes):${NC}"
+        read -r RELEASE_NOTES
+    fi
 
     if [ -z "$RELEASE_NOTES" ]; then
         RELEASE_NOTES="MacStats v${NEW_VERSION} - System stats for macOS menu bar"
@@ -297,8 +326,13 @@ find "${APP_PATH}" -type f \( -name "*.dylib" -o -name "*.framework" \) -exec \
 
 # Sign the main app with stable designated requirement
 # Using identifier + team ID (not cdhash) so macOS recognizes app across updates
+#
+# --entitlements is mandatory here: codesign --force replaces the signature wholesale, so omitting
+# it silently ships an app with no entitlements at all, which is what every release up to 0.1.4
+# did. The check below fails the build if that regresses.
 codesign --force --sign "${DEVELOPER_ID}" \
     --options runtime \
+    --entitlements "${ENTITLEMENTS_PATH}" \
     -r='designated => identifier "com.macstats.app" and anchor apple generic and certificate leaf[subject.OU] = "K542B2Z65M"' \
     "${APP_PATH}"
 
@@ -309,6 +343,25 @@ codesign --verify --deep --verbose=2 "${APP_PATH}"
 # Show the designated requirement that was set
 echo -e "${YELLOW}🔍 Checking designated requirements...${NC}"
 codesign -d -r- "${APP_PATH}" 2>&1
+
+# Confirm what actually shipped: the declared entitlements are present, and the debug-only
+# get-task-allow is not (notarization rejects it).
+echo -e "${YELLOW}🔍 Checking shipped entitlements...${NC}"
+SHIPPED_ENTITLEMENTS=$(codesign -d --entitlements - --xml "${APP_PATH}" 2>/dev/null || true)
+
+if ! grep -q "com.apple.security.automation.apple-events" <<< "${SHIPPED_ENTITLEMENTS}"; then
+    echo -e "${RED}❌ Entitlements missing from the signed app${NC}"
+    echo -e "${RED}   Expected com.apple.security.automation.apple-events from ${ENTITLEMENTS_PATH}${NC}"
+    exit 1
+fi
+
+if grep -q "com.apple.security.get-task-allow" <<< "${SHIPPED_ENTITLEMENTS}"; then
+    echo -e "${RED}❌ get-task-allow is present in the signed app; notarization will reject it${NC}"
+    echo -e "${RED}   Remove it from ${ENTITLEMENTS_PATH}${NC}"
+    exit 1
+fi
+
+echo -e "${GREEN}✅ Entitlements verified${NC}"
 
 echo -e "${GREEN}✅ Code signature verified${NC}"
 
@@ -388,9 +441,31 @@ else
     echo -e "${RED}   Install it with: brew install create-dmg${NC}"
 fi
 
+# ============================================================================
+# CLEAN UP THE LOOSE EXPORTED APP
+# ============================================================================
+# The exported bundle is now inside the ZIP and the DMG, so the copy in build/export is dead
+# weight, and not harmless dead weight: macOS registers every .app it can see, so it turns up as a
+# second "MacStats" in Spotlight and counts as a duplicate install. Two copies under one bundle id
+# are what break an Automation grant and let a stale copy claim the login item. Pass --keep-export
+# when you need the bundle on disk to inspect it.
+if [ "$KEEP_EXPORT" = false ] && [ -f "${ZIP_PATH}" ] && [ -d "${APP_PATH}" ]; then
+    echo -e "${YELLOW}🧹 Removing the loose exported app (kept in the ZIP and DMG)...${NC}"
+    # Unregister before deleting so LaunchServices drops the entry instead of keeping a record
+    # that points at a path which no longer exists.
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+        -u "${APP_PATH}" 2>/dev/null || true
+    rm -rf "${APP_PATH}"
+    EXPORT_CLEANED=true
+fi
+
 echo ""
 echo -e "${GREEN}✅ Build completed successfully!${NC}"
-echo -e "${GREEN}📁 App location: ${APP_PATH}${NC}"
+if [ "${EXPORT_CLEANED:-false}" = true ]; then
+    echo -e "${GREEN}📁 App: packaged into the ZIP and DMG below (rerun with --keep-export to keep ${APP_PATH})${NC}"
+else
+    echo -e "${GREEN}📁 App location: ${APP_PATH}${NC}"
+fi
 echo -e "${GREEN}📁 ZIP archive: ${ZIP_PATH}${NC}"
 
 if [ -f "${DMG_PATH}" ]; then

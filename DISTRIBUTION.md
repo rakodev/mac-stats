@@ -91,9 +91,17 @@ This will do everything above plus:
 ### Output Files
 
 After a successful build, you'll find:
-- `./build/export/MacStats.app` - The signed app bundle
 - `./build/MacStats.zip` - ZIP archive for sharing
 - `./build/MacStats-Installer.dmg` - DMG installer (if create-dmg is installed)
+
+The signed bundle is packaged into both of those and then removed from `./build/export/`, because
+macOS registers every `.app` it can see: a copy left there shows up as another "MacStats" in
+Spotlight and counts as a duplicate install, which is what breaks the Automation grant that the
+Activity Monitor integration depends on. Pass `--keep-export` when you need the bundle on disk:
+
+```bash
+./build.sh --keep-export
+```
 
 ### Optional: Install create-dmg
 
@@ -153,6 +161,7 @@ Common issues:
 ### Verify Notarization Status
 
 ```bash
+# build with --keep-export first, or unzip build/MacStats.zip somewhere
 spctl -a -vvv -t install ./build/export/MacStats.app
 ```
 

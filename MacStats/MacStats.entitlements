@@ -6,5 +6,10 @@
 	<false/>
 	<key>com.apple.security.files.user-selected.read-only</key>
 	<true/>
+	<!-- The popover drives Activity Monitor with an Apple event (see
+	     MenuBarController.openActivityMonitor). Declared so the capability travels with the
+	     signature, and so build.sh has something to assert the entitlements survived signing. -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
 </dict>
 </plist>
