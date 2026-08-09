@@ -22,7 +22,26 @@ enum BuildInfo {
     /// True for anything that is not a shipped release: a Debug build, however it was launched.
     static let isDevBuild: Bool = bundleIdentifier.hasSuffix(".dev") || isDebugBuild
 
+    /// Short label shown in the UI so two copies running side by side are tellable apart.
+    static var channelName: String {
+        isDevBuild ? "Dev" : "Release"
+    }
+
     static var shortVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+    }
+
+    static var buildNumber: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
+    }
+
+    /// e.g. "0.1.5 (6)". Read from the bundle, so `build.sh`'s version bump carries it with no edit.
+    static var versionString: String {
+        "\(shortVersion) (\(buildNumber))"
+    }
+
+    /// Identifying detail for tooltips and support reports. Never shown inline in the UI.
+    static var diagnosticSummary: String {
+        "\(bundleIdentifier)\n\(Bundle.main.bundlePath)"
     }
 }

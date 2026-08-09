@@ -41,6 +41,7 @@ class MenuBarController: NSObject, ObservableObject {
     public var preferencesManager = UserPreferencesManager.shared
     
     private var popover: NSPopover!
+    private var settingsWindow: NSWindow?
     private var globalClickMonitor: Any?
     private var cancellables = Set<AnyCancellable>()
     
@@ -56,8 +57,7 @@ class MenuBarController: NSObject, ObservableObject {
     @Published var displayFormat: DisplayFormat = .compact
     @Published var refreshInterval: RefreshInterval = .twoSeconds
     @Published var temperatureUnit: TemperatureUnit = .celsius
-    @Published var showSettings: Bool = false
-    
+
     override init() {
         super.init()
         
@@ -350,19 +350,56 @@ class MenuBarController: NSObject, ObservableObject {
         customView.needsDisplay = true
     }
     
-    @objc private func showSettingsWindow() {
-        // Implementation for showing settings window would go here
-        // For now, just show a placeholder alert
-        let alert = NSAlert()
-        alert.messageText = "Settings"
-        alert.informativeText = "Settings window not yet implemented"
-        alert.alertStyle = .informational
-        alert.runModal()
+    /// Open the settings window, or bring it forward if it is already open.
+    ///
+    /// Reached from the popover's gear button and from the status item's right-click menu, which
+    /// both used to lead somewhere worse: a collapsible block that pushed the metrics up the
+    /// popover, and a "not yet implemented" alert.
+    ///
+    /// The app runs `.accessory`, so it is never the active app on its own and the window would
+    /// open behind whatever the user was looking at. `NSApp.activate` is what puts it in front.
+    @objc func showSettingsWindow() {
+        // The popover is transient and would be dismissed by the click anyway; closing it here is
+        // what removes the global click monitor with it.
+        if popover.isShown {
+            closePopover()
+        }
+
+        if let existing = settingsWindow {
+            NSApp.activate(ignoringOtherApps: true)
+            existing.makeKeyAndOrderFront(nil)
+            return
+        }
+
+        let settingsView = SettingsView(
+            controller: self,
+            preferences: preferencesManager,
+            onDismiss: { [weak self] in self?.settingsWindow?.close() }
+        )
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 420, height: 460),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "MacStats Settings"
+        window.contentView = NSHostingView(rootView: settingsView)
+        window.contentMinSize = NSSize(width: 380, height: 420)
+        // Closing must not deallocate the window while AppKit is still unwinding the close.
+        // `windowWillClose` drops our reference, which is what actually releases it.
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+
+        settingsWindow = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
     }
 
     // Provide minimal user feedback when an action is disallowed (e.g., hiding last metric)
-    // fileprivate so SwiftUI view structs in this file can invoke it.
-    fileprivate func showLastMetricWarning() {
+    // Internal so `SettingsView` can invoke it.
+    func showLastMetricWarning() {
         // Simple, lightweight alert. Could be replaced with subtle HUD later.
         let alert = NSAlert()
         alert.messageText = "At least one metric must remain visible"
@@ -373,7 +410,7 @@ class MenuBarController: NSObject, ObservableObject {
         }
     }
 
-    fileprivate func canDisableVisibleMetric() -> Bool {
+    func canDisableVisibleMetric() -> Bool {
         enabledMetricCount() > 1
     }
     
@@ -430,6 +467,16 @@ class MenuBarController: NSObject, ObservableObject {
     }
 }
 
+// MARK: - Settings Window Lifetime
+extension MenuBarController: NSWindowDelegate {
+    /// Drop the reference however the window was closed, the title bar's close button included.
+    /// Holding a closed window would make the next Settings click reopen a dead one.
+    func windowWillClose(_ notification: Notification) {
+        guard (notification.object as? NSWindow) === settingsWindow else { return }
+        settingsWindow = nil
+    }
+}
+
 // MARK: - SwiftUI Popover View
 struct MenuBarPopoverView: View {
     @ObservedObject var controller: MenuBarController
@@ -448,12 +495,12 @@ struct MenuBarPopoverView: View {
             HStack(alignment: .center) {
                 LinkHeader()
                 Spacer()
-                Button(action: { withAnimation { controller.showSettings.toggle() } }) {
-                    Image(systemName: controller.showSettings ? "gearshape.fill" : "gearshape")
+                Button(action: { controller.showSettingsWindow() }) {
+                    Image(systemName: "gearshape")
                         .foregroundColor(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help("Toggle settings visibility")
+                .help("Open settings")
             }
 
             Divider()
@@ -674,179 +721,6 @@ struct MenuBarPopoverView: View {
                     .foregroundColor(.indigo)
             }
             .opacity(controller.preferencesManager.showUptime ? 1 : 0.25)
-
-            // Settings (collapsible)
-            if controller.showSettings {
-                Divider()
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("Format:")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .frame(width: 55, alignment: .leading)
-                        Picker("", selection: Binding(
-                            get: { controller.displayFormat },
-                            set: { newFormat in
-                                controller.displayFormat = newFormat
-                                controller.preferencesManager.displayFormat = newFormat
-                                controller.updateStatusItemTitle()
-                            }
-                        )) {
-                            ForEach(DisplayFormat.allCases, id: \.self) { format in
-                                Text(format.displayName).tag(format)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    HStack {
-                        Text("Refresh:")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .frame(width: 55, alignment: .leading)
-                        Picker("", selection: Binding(
-                            get: { controller.refreshInterval },
-                            set: { newInterval in
-                                controller.refreshInterval = newInterval
-                                controller.preferencesManager.refreshInterval = newInterval.rawValue
-                                controller.systemMonitor.updateRefreshInterval(newInterval.rawValue)
-                            }
-                        )) {
-                            ForEach(RefreshInterval.allCases, id: \.self) { interval in
-                                Text(interval.displayName).tag(interval)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    HStack(spacing: 12) {
-                        Toggle("CPU", isOn: Binding(
-                            get: { controller.preferencesManager.showCPU },
-                            set: { newValue in
-                                let prefs = controller.preferencesManager
-                                if !newValue && !controller.canDisableVisibleMetric() {
-                                    controller.showLastMetricWarning(); return
-                                }
-                                prefs.showCPU = newValue
-                                controller.updateStatusItemTitle()
-                            }
-                        ))
-                        Toggle("Memory", isOn: Binding(
-                            get: { controller.preferencesManager.showMemory },
-                            set: { newValue in
-                                let prefs = controller.preferencesManager
-                                if !newValue && !controller.canDisableVisibleMetric() {
-                                    controller.showLastMetricWarning(); return
-                                }
-                                prefs.showMemory = newValue
-                                controller.updateStatusItemTitle()
-                            }
-                        ))
-                        Toggle("Disk", isOn: Binding(
-                            get: { controller.preferencesManager.showDisk },
-                            set: { newValue in
-                                let prefs = controller.preferencesManager
-                                if !newValue && !controller.canDisableVisibleMetric() {
-                                    controller.showLastMetricWarning(); return
-                                }
-                                prefs.showDisk = newValue
-                                controller.updateStatusItemTitle()
-                            }
-                        ))
-                        Toggle("Temp", isOn: Binding(
-                            get: { controller.preferencesManager.showTemperature },
-                            set: { newValue in
-                                let prefs = controller.preferencesManager
-                                if !newValue && !controller.canDisableVisibleMetric() {
-                                    controller.showLastMetricWarning(); return
-                                }
-                                prefs.showTemperature = newValue
-                                controller.updateStatusItemTitle()
-                            }
-                        ))
-                    }
-                    .font(.caption)
-                    .toggleStyle(.checkbox)
-                    HStack(spacing: 12) {
-                        Toggle("Battery", isOn: Binding(
-                            get: { controller.preferencesManager.showBattery },
-                            set: { newValue in
-                                let prefs = controller.preferencesManager
-                                if !newValue && !controller.canDisableVisibleMetric() {
-                                    controller.showLastMetricWarning(); return
-                                }
-                                prefs.showBattery = newValue
-                                controller.updateStatusItemTitle()
-                            }
-                        ))
-                        Toggle("Thermal", isOn: Binding(
-                            get: { controller.preferencesManager.showThermalPressure },
-                            set: { newValue in
-                                let prefs = controller.preferencesManager
-                                if !newValue && !controller.canDisableVisibleMetric() {
-                                    controller.showLastMetricWarning(); return
-                                }
-                                prefs.showThermalPressure = newValue
-                                controller.updateStatusItemTitle()
-                            }
-                        ))
-                        Toggle("Mem Press", isOn: Binding(
-                            get: { controller.preferencesManager.showMemoryPressure },
-                            set: { newValue in
-                                let prefs = controller.preferencesManager
-                                if !newValue && !controller.canDisableVisibleMetric() {
-                                    controller.showLastMetricWarning(); return
-                                }
-                                prefs.showMemoryPressure = newValue
-                                controller.updateStatusItemTitle()
-                            }
-                        ))
-                    }
-                    .font(.caption)
-                    .toggleStyle(.checkbox)
-                    HStack(spacing: 12) {
-                        Toggle("Uptime", isOn: Binding(
-                            get: { controller.preferencesManager.showUptime },
-                            set: { newValue in
-                                let prefs = controller.preferencesManager
-                                if !newValue && !controller.canDisableVisibleMetric() {
-                                    controller.showLastMetricWarning(); return
-                                }
-                                prefs.showUptime = newValue
-                                controller.updateStatusItemTitle()
-                            }
-                        ))
-                    }
-                    .font(.caption)
-                    .toggleStyle(.checkbox)
-                    HStack {
-                        Text("Temp Unit:")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .frame(width: 55, alignment: .leading)
-                        Picker("", selection: Binding(
-                            get: { controller.temperatureUnit },
-                            set: { newUnit in
-                                controller.temperatureUnit = newUnit
-                                controller.preferencesManager.temperatureUnit = newUnit
-                                controller.updateStatusItemTitle()
-                            }
-                        )) {
-                            ForEach(TemperatureUnit.allCases, id: \.self) { unit in
-                                Text(unit.rawValue).tag(unit)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    Toggle("Launch at login", isOn: Binding(
-                        get: { controller.preferencesManager.launchAtLogin },
-                        set: { controller.preferencesManager.launchAtLogin = $0 }
-                    ))
-                    .font(.caption)
-                    .toggleStyle(.checkbox)
-                }
-            }
         }
         .padding(10)
         .frame(width: 280)
