@@ -23,10 +23,14 @@ Verify it's installed:
 security find-identity -v -p codesigning | grep "Developer ID Application"
 ```
 
-You should see:
+You should see a line naming your certificate, in this shape:
 ```
-"Developer ID Application: Ramazan KORKMAZ (K542B2Z65M)"
+"Developer ID Application: YOUR NAME (K542B2Z65M)"
 ```
+
+`build.sh` looks that identity up in the keychain at build time and checks it belongs to team
+`K542B2Z65M`, so the name is never written into this repository, which is public. Set
+`MACSTATS_DEVELOPER_ID` to override the lookup.
 
 ### 2. Create App-Specific Password for Notarization
 

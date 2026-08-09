@@ -24,7 +24,16 @@ ZIP_PATH="./build/MacStats.zip"
 DMG_PATH="./build/MacStats-Installer.dmg"
 
 # Signing Configuration
-DEVELOPER_ID="Developer ID Application: Ramazan KORKMAZ (K542B2Z65M)"
+#
+# The Developer ID identity is looked up in the keychain rather than written down here, because
+# the common name of that certificate is the holder's legal name and this repository is public.
+# Set MACSTATS_DEVELOPER_ID to skip the lookup.
+#
+# TEAM_ID stays literal, and must: it is pinned into the app's designated requirement below, and
+# a user's Automation consent is keyed on that requirement, so it cannot be derived from whatever
+# certificate happens to be installed. It is an opaque account identifier rather than a name, and
+# anyone can already read it out of the shipped app with `codesign -dv`.
+DEVELOPER_ID="${MACSTATS_DEVELOPER_ID:-}"
 TEAM_ID="K542B2Z65M"
 # Reuses the same Apple Developer notarization credentials as MacClipboard
 KEYCHAIN_PROFILE="MacClipboard-Notarize"
@@ -251,12 +260,37 @@ if ! command -v xcodebuild &> /dev/null; then
     exit 1
 fi
 
-# Check if Developer ID certificate exists
-if ! security find-identity -v -p codesigning | grep -q "Developer ID Application"; then
-    echo -e "${RED}❌ Error: Developer ID Application certificate not found${NC}"
-    echo "Please create one in Xcode: Settings → Accounts → Manage Certificates → + → Developer ID Application"
+# Resolve the Developer ID certificate, restricted to this project's team.
+#
+# The team restriction is not tidiness: the designated requirement pinned further down names
+# TEAM_ID, so signing with an identity from another team would produce an app that no existing
+# install recognises as an upgrade, and every user would lose their Automation consent. Better to
+# refuse than to sign with whichever certificate sorted first.
+if [ -z "${DEVELOPER_ID}" ]; then
+    DEVELOPER_ID=$(security find-identity -v -p codesigning \
+        | grep "Developer ID Application" \
+        | grep -F "(${TEAM_ID})" \
+        | head -1 \
+        | sed -E 's/^[[:space:]]*[0-9]+\)[[:space:]]+[0-9A-Fa-f]+[[:space:]]+"(.*)"[[:space:]]*$/\1/')
+fi
+
+if [ -z "${DEVELOPER_ID}" ]; then
+    echo -e "${RED}❌ Error: no Developer ID Application certificate for team ${TEAM_ID}${NC}"
+    echo "Create one in Xcode: Settings → Accounts → Manage Certificates → + → Developer ID Application"
+    echo "Or set MACSTATS_DEVELOPER_ID to the identity to sign with."
     exit 1
 fi
+
+if [[ "${DEVELOPER_ID}" != *"(${TEAM_ID})"* ]]; then
+    echo -e "${RED}❌ Error: the signing identity does not belong to team ${TEAM_ID}${NC}"
+    echo "Signing with another team breaks the pinned designated requirement, and with it every"
+    echo "user's Automation consent. Unset MACSTATS_DEVELOPER_ID to use the keychain lookup."
+    exit 1
+fi
+
+# Reported without the certificate's common name, which is a person's name: build output gets
+# pasted into issues on a public repository.
+echo -e "${GREEN}✅ Signing identity found for team ${TEAM_ID}${NC}"
 
 # Check if notarization credentials are stored
 if ! xcrun notarytool history --keychain-profile "${KEYCHAIN_PROFILE}" &> /dev/null; then
