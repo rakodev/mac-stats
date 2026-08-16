@@ -1,48 +1,43 @@
-# App Icon Creation Guide
+# App Icon
 
-Since we can't include actual image files in this text-based setup, here's how to create and add an app icon:
+MacStats' icon is three white bars on a green rounded square, drawn in code by
+`scripts/make-app-icon.swift` and checked in as PNGs under
+`MacStats/Assets.xcassets/AppIcon.appiconset/`. A normal build uses the checked-in PNGs and needs
+nothing from this file.
 
-## Creating the App Icon
+```bash
+./scripts/make-app-icon.swift    # redraws every size and rewrites Contents.json
+make dev && ./run.sh             # the running app only picks it up after a rebuild
+```
 
-1. **Design Requirements:**
-   - Create a 1024x1024 pixel PNG image
-   - Simple, clean design that works at small sizes
-   - Consider a CPU/chart/stats-related icon
-   - Use Apple's macOS design guidelines
+## Why it is drawn rather than exported
 
-2. **Suggested Design Elements:**
-   - CPU chip icon with activity indicators
-   - Bar chart or line graph
-   - System monitor-style visualization
-   - Memory chip or RAM icon
-   - Combination of CPU + Memory symbols
+The icon is a few rectangles, so a hundred lines of Core Graphics is a smaller thing to maintain
+than a binary nobody can diff, and it makes the colours and the proportions reviewable in a pull
+request. Three decisions in it are not taste:
 
-3. **Icon Generation:**
-   - Use tools like Icon Set Creator, Preview, or online generators
-   - Generate all required sizes (16x16 to 1024x1024)
-   - Export as PNG with transparent background
+- **No SF Symbol.** They are licensed for use in an app's interface and explicitly not in app
+  icons. The menu bar item keeps using `cpu`, `memorychip` and the rest, which is the use the
+  licence allows.
+- **Every size is drawn, not resampled from 1024.** A resampled 16 point icon is a soft grey
+  square, and 16 points is what a menu bar app is most often seen at: in a Spotlight row, in the
+  Login Items list, and in another app's list of what is in the menu bar.
+- **Apple's grid.** The rounded square is the middle 824 points of a 1024 point canvas with a
+  corner radius of 185.4. Getting those proportions wrong is what makes an icon look a size too big
+  or too small beside its neighbours in the Dock.
 
-## Adding to Project
+Bars rather than a CPU chip or a gauge for the same reason: at 16 points, three white blocks of
+different heights still say "readings", where a chip's pins are one grey smudge.
 
-1. **Replace placeholder icons:**
-   - Open `MacStats/Assets.xcassets/AppIcon.appiconset/`
-   - Replace placeholder images with your generated icons
-   - Ensure proper naming convention
+## Changing it
 
-2. **Icon sizes needed:**
-   - 16x16 (1x and 2x)
-   - 32x32 (1x and 2x)
-   - 128x128 (1x and 2x)
-   - 256x256 (1x and 2x)
-   - 512x512 (1x and 2x)
+Edit `Palette` for the colours or `drawBars` for the shape, re-run the script, and look at the
+small sizes before the large one. The tallest bar plus the baseline has to leave a margin at the
+top of the body, or the bar runs off the rounded square and is cut flat by the canvas.
 
-3. **Update Contents.json if needed**
+A release build compiles the catalog into `Assets.car` and writes `AppIcon.icns`, so after
+`./build.sh` the shipped app carries it with no further step. To check any build:
 
-## Alternative: Using SF Symbols
-
-For a quick solution, the app currently uses SF Symbols in the interface:
-- `chart.line.uptrend.xyaxis` for main icon
-- `cpu` for CPU representation
-- `memorychip` for memory representation
-
-These work well for the menu bar display and can be used until custom icons are created.
+```bash
+/usr/libexec/PlistBuddy -c "Print :CFBundleIconName" <app>/Contents/Info.plist   # AppIcon
+```

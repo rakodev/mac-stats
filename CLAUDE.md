@@ -22,6 +22,12 @@ There is no automated test target. Verification is manual: build, launch, and co
 
 To iterate quickly on code, `make run` rebuilds and relaunches. `run.sh` finds the built `.app` under `~/Library/Developer/Xcode/DerivedData` and `open`s it, first killing any process running from that same path. Neither script may go back to a bare `pkill -f MacStats`: that also killed the user's installed copy in `/Applications`, which is not ours to stop.
 
+### Finish every change with `./run.sh`
+
+`make dev` writes a new bundle into DerivedData and leaves the running process alone, so the app in the menu bar keeps executing the binary that was last launched. A change can therefore be finished and building cleanly while the menu bar still shows the old behaviour, which reads as the work not having been done. There is no test target here either, so a build on its own is the weakest evidence in this repo.
+
+`./run.sh` (or `make run`) is what closes that gap: it kills the process running from the built path and `open`s the freshly built one. Run it after implementing anything, before reporting the work as done, and say that the running dev build now carries the change. Only the Debug build is touched, since it is killed by its exact DerivedData path and carries its own bundle id, so an installed release copy in `/Applications` keeps running.
+
 ## Dev and release builds side by side
 
 The Debug configuration builds as `com.macstats.app.dev` (display name "Mac Stats Dev"); only Release uses `com.macstats.app`. `BuildInfo.isDevBuild` is the single check, and two things depend on it:
