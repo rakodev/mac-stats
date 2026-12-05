@@ -11,14 +11,10 @@ Promote an item to `BACKLOG.md` only when it has a clear problem statement, prio
 - [ ] Minimal notification when memory or disk crosses a threshold.
   - Why later: The existing project guide identifies threshold notifications as a possible extension point, but useful defaults, notification preferences, and low-overhead behavior need product validation before this becomes committed work.
 - [ ] Build and run the tests on GitHub Actions for every push.
-  - Why later: it needs the test target P1 in `BACKLOG.md` first, and the owner has not asked for CI; macOS runners are free for public repositories.
+  - Why later: the owner has not asked for CI. The test target exists since 0.2.0 and runs in about 10 s; macOS runners are free for public repositories.
 - [ ] Check CPU temperature on M3 and M4 Macs.
-  - Why later: the Apple Silicon reader only looks for `PMU tdie*` HID sensors (`SystemMonitor.swift:473-474`), and the SMC fallback only knows Intel keys (`:582-587`) and decodes `flt ` big-endian (`:684-690`), where other monitors read Apple Silicon SMC floats little-endian. Whether M3 and M4 expose those sensors cannot be checked without the hardware.
+  - Why later: the Apple Silicon reader only looks for `PMU tdie*` HID sensors (`SystemMonitor.swift`, `product.hasPrefix("PMU tdie")`), and the SMC fallback only knows Intel keys (`temperatureSensors`). Whether M3 and M4 expose those sensors cannot be checked without the hardware.
 - [ ] Move the status item from the deprecated `NSStatusItem.view` to `statusItem.button`.
-  - Why later: the button brings the system's pressed highlight and accessibility, but `StatusItemView`'s fixed-offset drawing would need re-hosting and re-measuring; revisit if the menu bar redesign in `BACKLOG.md` hits a limit of the custom view.
+  - Why later: the button brings the system's pressed highlight and accessibility, but `StatusItemView`'s fixed-offset drawing would need re-hosting and re-measuring; revisit when the custom view hits a limit.
 - [ ] Turn on Swift 6 strict concurrency checking.
-  - Why later: it would catch races like the sampling one at compile time, but it touches every file; it is easier after the sampling P1 in `BACKLOG.md` makes the threading explicit.
-- [ ] Switch the project to Xcode 16 synchronized folders.
-  - Why later: every new file needs a hand-edited `project.pbxproj` entry (some already use hand-made IDs, `project.pbxproj:18-19` and `:33-34`), which a test target multiplies; it needs Xcode 16 or later, while the README says 15.
-- [ ] Code-sign the release DMG like MacClipboard does.
-  - Why later: the app inside is signed, notarized and stapled, and the DMG itself is notarized and stapled, so Gatekeeper already accepts it; signing the image only adds a signature check on the container. Small `build.sh` change, best done with a release in hand to verify.
+  - Why later: it would catch races like the old sampling one at compile time, but it touches every file. Since 0.2.0 the threading is explicit (one serial sampling queue, `@MainActor` UI and updater), which makes it a smaller job than it was.

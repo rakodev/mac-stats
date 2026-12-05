@@ -12,23 +12,14 @@ Priority meanings:
 
 ## Priority Tasks
 
-### P1 - Hand updates to Sparkle in the cask from the release after 0.2.0
+### P1 - Hand updates to Sparkle in the cask once 0.1.x installs have moved on
 
-- Area: `Casks/macstats.rb` in `rakodev/homebrew-tap`.
-- Evidence: 0.2.0 is the first release with Sparkle, so its cask deliberately has no `auto_updates true`: a plain `brew upgrade` must still carry 0.1.x installs to 0.2.0. Once installs update themselves, a plain `brew upgrade` reinstalls the same version over a Sparkle-updated copy and relaunches it for nothing. The cask also keeps a legacy `postflight` (relaunch after upgrade), which `brew style` flags and Homebrew 7 warns about: `postflight_steps` run inside Homebrew's sandbox, which denies `lsopen`, so they cannot start the new copy (reproduced 2026-12-05 with a throwaway app).
+- Area: `Casks/macstats.rb` in `rakodev/homebrew-tap`. A tap commit only: no app release is needed.
+- Evidence: Sparkle has updated installs since 0.2.0, so a plain `brew upgrade` now reinstalls the version Sparkle already installed and relaunches the app for nothing. But a plain `brew upgrade` skips every cask that declares `auto_updates true`, and 0.1.x has no updater, so adding it while installs are still on 0.1.x leaves them there for good (only `brew upgrade --cask macstats` or `--greedy` would move them). 0.2.0 shipped on 2026-12-05, so on that day essentially every install was on 0.1.x. The cask also keeps a legacy `postflight` relaunch, which `brew style` flags and which 0.1.x needs: it has no in-app relaunch after an in-place upgrade. It stays a `postflight` because `postflight_steps` run in Homebrew's sandbox, which denies `lsopen` (reproduced 2026-12-05 with a throwaway app).
 - Acceptance criteria:
-  - The cask in the first release after 0.2.0 declares `auto_updates true`.
-  - The `postflight` relaunch is dropped in the same edit, since Sparkle and the in-app relaunch cover it; `brew style` is then clean.
+  - Not before 2027-01-05, a month after 0.2.0, unless the owner picks another date.
+  - The cask declares `auto_updates true`, and the `postflight` relaunch is dropped in the same edit; `brew style` is then clean.
 - Verification: `brew style` on the cask; `brew outdated --cask` no longer lists macstats after a Sparkle update.
-
-### P2 - Drop the Apple-events entitlement nothing uses any more
-
-- Area: `MacStats.entitlements`, `INFOPLIST_KEY_NSAppleEventsUsageDescription` (both configurations), the entitlement check in `build.sh`, `BuildInfo.swift`'s doc comment, `DISTRIBUTION.md`.
-- Evidence: the only Apple event the app sent was the Activity Monitor tab switch, removed on 2026-12-05 because Activity Monitor has no scripting dictionary (`sdef` fails with -192, and the script failed with -2753 whether or not Automation was granted). The usage string still promises "on the matching tab". The instance takeover's `NSRunningApplication.terminate()` sends a quit event; whether that needs the entitlement under the hardened runtime is unchecked, and its SIGTERM fallback ends the old copy either way.
-- Acceptance criteria:
-  - The entitlement and usage string are removed, or kept with an accurate string if the quit event needs them.
-  - `build.sh`'s entitlement check follows the file.
-- Verification: a Release re-sign carries exactly the declared entitlements; starting a second copy still ends the older one.
 
 Backlog items should use this format:
 

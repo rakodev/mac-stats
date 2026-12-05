@@ -14,6 +14,12 @@ Archive entries should use this format:
 
 ## Completed Tasks
 
+### 2026-12-05 - No Apple-events entitlement, and a signed DMG
+
+- Source: P2 from `BACKLOG.md` ("Drop the Apple-events entitlement nothing uses any more"), and the DMG-signing item from `FOLLOWUPS.md`, done with 0.2.1 in hand.
+- Summary: The Apple-events entitlement and `NSAppleEventsUsageDescription` are gone: the Activity Monitor tab switch that needed them was removed earlier the same day, and the instance takeover's `NSRunningApplication.terminate()` was measured not to need them. The entitlements file now declares only `app-sandbox = false`, and `build.sh` checks the shipped signature carries exactly the declared set (both sides normalised with `plutil -convert xml1`), which also catches `get-task-allow`. Comments that justified the team pin and the export cleanup with an "Automation grant" now give the reasons that still hold (login item, the designated requirement upgrades are recognised by). The DMG is now signed with the Developer ID (`--identifier com.macstats.installer`, timestamped) before it is notarized and stapled, and `spctl -a -t open --context context:primary-signature` fails the release unless the container is accepted; the 0.2.0 DMG assessed as "no usable signature", as MacClipboard's did before 0.1.23. Fixed on sight: the README still promised Activity Monitor would open on the clicked tab and ask for Automation permission.
+- Verification: tests pass (92) with no new warnings. Two throwaway copies under their own bundle id (`com.macstats.aetest.dev`), hardened runtime and the new entitlements (plus `disable-library-validation`, which ad hoc signed debug dylibs need): the older copy quit 0.28 s and 0.32 s after the newer one appeared, well before the 1.5 s SIGTERM fallback, so the quit event works without the entitlement. tccd logged at each launch that `kTCCServiceAppleEvents` requires the missing entitlement, which means macOS refuses silently and can never show an Automation prompt. The DMG commands ran on a copy of the 0.2.0 image: signed, valid, team and timestamp present, and assessed "Unnotarized Developer ID" until notarized; the release run is the end-to-end check.
+
 ### 2026-12-05 - A softer, clearer popover, menu bar item, Settings and icon
 
 - Source: three P1s from `BACKLOG.md`: "Make the popover cute", "Make the menu bar item cute and clearer", "Make Settings and the app icon match the new look".
