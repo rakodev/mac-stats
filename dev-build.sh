@@ -1,7 +1,6 @@
 #!/bin/bash
 
-# Quick build script for development
-# This script builds and runs the app for testing
+# Debug build for development. It does not launch the app: ./run.sh builds and relaunches it.
 
 set -e
 
@@ -16,12 +15,12 @@ NC='\033[0m' # No Color
 
 echo -e "${GREEN}🔧 Quick building MacStats for development...${NC}"
 
-# Build and run
-echo -e "${YELLOW}🏗️  Building and running...${NC}"
+echo -e "${YELLOW}🏗️  Building...${NC}"
 xcodebuild build \
     -project "${PROJECT_NAME}.xcodeproj" \
     -scheme "${SCHEME_NAME}" \
     -configuration "${CONFIGURATION}" \
-    -destination "generic/platform=macOS"
+    -destination "generic/platform=macOS" \
+    -packageAuthorizationProvider netrc
 
-echo -e "${GREEN}✅ Build completed! You can now run the app from Xcode.${NC}"
+echo -e "${GREEN}✅ Build completed! Run ./run.sh to launch it.${NC}"

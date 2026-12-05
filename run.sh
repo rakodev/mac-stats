@@ -2,19 +2,13 @@
 
 set -euo pipefail
 
-# Build the app if needed
 make dev
 
-# Get the latest Debug build path dynamically
-BUILD_PATH=$(
-    find "$HOME/Library/Developer/Xcode/DerivedData" -path "*/Build/Products/Debug/MacStats.app" -type d -print0 2>/dev/null |
-    while IFS= read -r -d '' app; do
-        printf '%s\t%s\n' "$(stat -f '%m' "$app")" "$app"
-    done |
-    sort -nr |
-    head -n 1 |
-    cut -f2-
-)
+# This project's own Debug product: a newest-in-DerivedData search can pick up another checkout's build.
+PRODUCTS_DIR=$(xcodebuild -project MacStats.xcodeproj -scheme MacStats -configuration Debug -showBuildSettings -packageAuthorizationProvider netrc 2>/dev/null |
+    awk -F' = ' '!found && $1 ~ /^ *BUILT_PRODUCTS_DIR$/ { print $2; found = 1 }')
+BUILD_PATH="${PRODUCTS_DIR}/MacStats.app"
+[ -d "$BUILD_PATH" ] || BUILD_PATH=""
 
 if [ -z "$BUILD_PATH" ]; then
     echo "❌ MacStats.app not found in DerivedData"

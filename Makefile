@@ -1,11 +1,11 @@
 # Makefile for MacStats
 
-.PHONY: all build dev clean install run release help
+.PHONY: all build dev test clean install run release help
 
 # Default target
 all: build
 
-# Build for release
+# Build, sign and notarize for distribution (ZIP + DMG in build/)
 build:
 	@echo "🚀 Building MacStats for release..."
 	@./build.sh
@@ -14,6 +14,10 @@ build:
 dev:
 	@echo "🔧 Building MacStats for development..."
 	@./dev-build.sh
+
+# Run the unit tests (Debug build, dev bundle id)
+test:
+	@xcodebuild test -project MacStats.xcodeproj -scheme MacStats -destination 'platform=macOS' -packageAuthorizationProvider netrc
 
 # Clean build artifacts
 clean:
@@ -26,9 +30,8 @@ clean:
 	@pkill -f "DerivedData/MacStats-.*/Contents/MacOS/MacStats" || true
 	@echo "✅ Clean completed!"
 
-# Run the application (with clean build)
-run: clean dev
-	@echo "🚀 Running MacStats..."
+# Build the dev app once and relaunch it; leaves build/ (the last release's artifacts) alone
+run:
 	@./run.sh
 
 # Install dependencies (if needed)
@@ -40,12 +43,12 @@ install:
 		exit 1; \
 	fi
 	@if ! command -v create-dmg &> /dev/null; then \
-		echo "⚠️  create-dmg not found (optional for DMG creation)"; \
+		echo "⚠️  create-dmg not found (required for releases)"; \
 		echo "Install with: brew install create-dmg"; \
 	fi
 	@echo "✅ Dependencies check completed!"
 
-# Build, sign, notarize, and create a GitHub release
+# Preflight, build, notarize, validate, then tag, publish the GitHub release and update the tap
 release:
 	@echo "📦 Building and releasing MacStats..."
 	@./build.sh release
@@ -55,15 +58,16 @@ help:
 	@echo "MacStats Build System"
 	@echo ""
 	@echo "Available targets:"
-	@echo "  build    - Build for release distribution"
+	@echo "  build    - Build, sign and notarize for distribution"
 	@echo "  dev      - Build for development"
-	@echo "  run      - Clean build and run the application"
-	@echo "  release  - Build, sign, notarize, and create GitHub release"
-	@echo "  clean    - Clean build artifacts"
+	@echo "  run      - Build the dev app and relaunch it"
+	@echo "  test     - Run the unit tests"
+	@echo "  release  - Preflight, build, notarize, validate, then publish (see DISTRIBUTION.md)"
+	@echo "  clean    - Clean build artifacts (deletes build/, including the last release's ZIP and DMG)"
 	@echo "  install  - Check and install dependencies"
 	@echo "  help     - Show this help message"
 	@echo ""
 	@echo "Usage examples:"
-	@echo "  make build   # Build release version"
-	@echo "  make dev     # Build development version"
+	@echo "  make run     # Build and launch the dev app"
+	@echo "  make test    # Run the tests"
 	@echo "  make clean   # Clean all build files"
