@@ -138,13 +138,13 @@ above. To abandon a release that stopped before the push, delete the local tag
 
 After a successful build, you'll find:
 - `./build/MacStats.zip` - ZIP archive of the stapled app, the file Sparkle installs
-- `./build/MacStats-Installer.dmg` - notarized DMG installer, the file the Homebrew cask installs
+- `./build/MacStats-Installer.dmg` - signed and notarized DMG installer, the file the Homebrew cask installs
 - `./build/appcast.xml` - the Sparkle feed for this version (release mode only)
 
 The signed bundle is packaged into both of those and then removed from `./build/export/`, because
 macOS registers every `.app` it can see: a copy left there shows up as another "MacStats" in
-Spotlight and counts as a duplicate install, which is what breaks the Automation grant that the
-Activity Monitor integration depends on. Pass `--keep-export` when you need the bundle on disk:
+Spotlight and counts as a duplicate install, which can let a stale copy claim the login item. Pass
+`--keep-export` when you need the bundle on disk:
 
 ```bash
 ./build.sh --keep-export

@@ -4,8 +4,8 @@ import Foundation
 ///
 /// Debug builds carry the bundle id `com.macstats.app.dev` so macOS treats them as a separate app.
 /// That matters for two things the release build owns and a dev build must not touch:
-/// the Automation grant that lets the popover drive Activity Monitor, and the login item
-/// registered through `SMAppService`, which points at whichever bundle registered it. Sharing one
+/// its preferences, and the login item registered through `SMAppService`, which points at
+/// whichever bundle registered it. Sharing one
 /// identifier meant a dev run could take the installed app's login item and leave macOS launching
 /// a build product out of DerivedData.
 enum BuildInfo {

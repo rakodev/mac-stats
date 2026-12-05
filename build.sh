@@ -37,8 +37,8 @@ COMMIT_EMAIL="1496381+rakodev@users.noreply.github.com"
 # Set MACSTATS_DEVELOPER_ID to skip the lookup.
 #
 # TEAM_ID stays literal, and must: it is pinned into the app's designated requirement below, and
-# a user's Automation consent is keyed on that requirement, so it cannot be derived from whatever
-# certificate happens to be installed. It is an opaque account identifier rather than a name, and
+# what macOS remembers about the app (its login item, any privacy grant) is keyed on that
+# requirement, so it cannot be derived from whatever certificate happens to be installed. It is an opaque account identifier rather than a name, and
 # anyone can already read it out of the shipped app with `codesign -dv`.
 DEVELOPER_ID="${MACSTATS_DEVELOPER_ID:-}"
 TEAM_ID="K542B2Z65M"
@@ -242,8 +242,8 @@ fi
 #
 # The team restriction is not tidiness: the designated requirement pinned further down names
 # TEAM_ID, so signing with an identity from another team would produce an app that no existing
-# install recognises as an upgrade, and every user would lose their Automation consent. Better to
-# refuse than to sign with whichever certificate sorted first.
+# install recognises as an upgrade. Better to refuse than to sign with whichever certificate
+# sorted first.
 if [ -z "${DEVELOPER_ID}" ]; then
     DEVELOPER_ID=$(security find-identity -v -p codesigning \
         | grep "Developer ID Application" \
@@ -260,8 +260,8 @@ fi
 
 if [[ "${DEVELOPER_ID}" != *"(${TEAM_ID})"* ]]; then
     fail "The signing identity does not belong to team ${TEAM_ID}" \
-        "Signing with another team breaks the pinned designated requirement, and with it every" \
-        "user's Automation consent. Unset MACSTATS_DEVELOPER_ID to use the keychain lookup."
+        "Signing with another team breaks the pinned designated requirement that upgrades are" \
+        "recognised by. Unset MACSTATS_DEVELOPER_ID to use the keychain lookup."
 fi
 
 if [[ "${DEVELOPER_ID}" != "Developer ID Application: "* ]] || \
@@ -473,19 +473,15 @@ codesign --verify --deep --verbose=2 "${APP_PATH}"
 echo -e "${YELLOW}🔍 Checking designated requirements...${NC}"
 codesign -d -r- "${APP_PATH}" 2>&1
 
-# Confirm what actually shipped: the declared entitlements are present, and the debug-only
-# get-task-allow is not (notarization rejects it).
+# Confirm what actually shipped is exactly the declared set: nothing lost to the re-sign, and no
+# debug-only get-task-allow, which notarization rejects. xml1 puts both in one key order.
 echo -e "${YELLOW}🔍 Checking shipped entitlements...${NC}"
-SHIPPED_ENTITLEMENTS=$(codesign -d --entitlements - --xml "${APP_PATH}" 2>/dev/null || true)
+SHIPPED_ENTITLEMENTS=$(codesign -d --entitlements - --xml "${APP_PATH}" 2>/dev/null | plutil -convert xml1 -o - - 2>/dev/null || true)
+DECLARED_ENTITLEMENTS=$(plutil -convert xml1 -o - "${ENTITLEMENTS_PATH}")
 
-if ! grep -q "com.apple.security.automation.apple-events" <<< "${SHIPPED_ENTITLEMENTS}"; then
-    fail "Entitlements missing from the signed app" \
-        "Expected com.apple.security.automation.apple-events from ${ENTITLEMENTS_PATH}"
-fi
-
-if grep -q "com.apple.security.get-task-allow" <<< "${SHIPPED_ENTITLEMENTS}"; then
-    fail "get-task-allow is present in the signed app; notarization will reject it" \
-        "Remove it from ${ENTITLEMENTS_PATH}"
+if [ "${SHIPPED_ENTITLEMENTS}" != "${DECLARED_ENTITLEMENTS}" ]; then
+    fail "The signed app's entitlements are not exactly those in ${ENTITLEMENTS_PATH}" \
+        "Shipped: $(tr -d '\n\t' <<< "${SHIPPED_ENTITLEMENTS:-none}")"
 fi
 
 # Sparkle ships its helpers ad hoc signed and relies on Xcode's Developer ID export to re-sign them;
@@ -589,7 +585,7 @@ fi
 # The exported bundle is now inside the ZIP and the DMG, so the copy in build/export is dead
 # weight, and not harmless dead weight: macOS registers every .app it can see, so it turns up as a
 # second "MacStats" in Spotlight and counts as a duplicate install. Two copies under one bundle id
-# are what break an Automation grant and let a stale copy claim the login item. Pass --keep-export
+# let a stale copy claim the login item. Pass --keep-export
 # when you need the bundle on disk to inspect it.
 if [ "$KEEP_EXPORT" = false ] && [ -f "${ZIP_PATH}" ] && [ -d "${APP_PATH}" ]; then
     echo -e "${YELLOW}🧹 Removing the loose exported app (kept in the ZIP and DMG)...${NC}"

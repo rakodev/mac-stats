@@ -2,12 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- MacStats needs no capability. build.sh checks the release re-sign kept exactly this set,
+	     since a forced re-sign that omits the entitlements flag replaces it with nothing. -->
 	<key>com.apple.security.app-sandbox</key>
 	<false/>
-	<!-- The popover drives Activity Monitor with an Apple event (see
-	     ActivityMonitor.open). Declared so the capability travels with the
-	     signature, and so build.sh has something to assert the entitlements survived signing. -->
-	<key>com.apple.security.automation.apple-events</key>
-	<true/>
 </dict>
 </plist>

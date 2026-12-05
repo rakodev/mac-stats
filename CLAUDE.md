@@ -95,7 +95,7 @@ All source is in `MacStats/`. `SystemMonitor` samples on a timer and publishes `
 
 ## Activity Monitor
 
-Clicking CPU, Memory or Disk in the popover opens Activity Monitor with `NSWorkspace.openApplication` and returns at once. Activity Monitor has no scripting dictionary (`sdef` fails), so its tab cannot be chosen: never add AppleScript back for it, which only blocked the main thread on a script that always failed. The Apple-events entitlement and usage string that served it are now unused (a P2 in `docs/BACKLOG.md`).
+Clicking CPU, Memory or Disk in the popover opens Activity Monitor with `NSWorkspace.openApplication` and returns at once. Activity Monitor has no scripting dictionary (`sdef` fails), so its tab cannot be chosen: never add AppleScript back for it, which only blocked the main thread on a script that always failed.
 
 ## Product scope (goals and non-goals)
 

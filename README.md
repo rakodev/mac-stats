@@ -68,11 +68,7 @@ Stored in `UserDefaults` and kept across relaunches: display format, refresh int
 
 ## Activity Monitor Integration
 
-* Click CPU in the popover → Opens Activity Monitor on the CPU tab
-* Click Memory in the popover → Opens Activity Monitor on the Memory tab
-* Click Disk in the popover → Opens Activity Monitor on the Disk tab
-
-If Activity Monitor isn’t running it is launched. The first click asks for permission to control Activity Monitor (System Settings → Privacy & Security → Automation).
+Click CPU, Memory or Disk in the popover to open Activity Monitor, launching it if it isn’t running. It opens on the tab it last showed: Activity Monitor offers no way for another app to choose one, so MacStats asks for no permission to control it.
 
 ## Requirements
 
