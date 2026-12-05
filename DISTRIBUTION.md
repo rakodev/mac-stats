@@ -66,37 +66,80 @@ This is stored securely in your macOS Keychain, not in any file.
 
 ## Building for Distribution
 
-### Quick Build (After Setup)
+### Build (After Setup)
 
 ```bash
-./build.sh
+./build.sh        # or: make build
 ```
 
-This will:
-1. Build the app in Release configuration
-2. Sign it with your Developer ID
-3. Notarize it with Apple
-4. Staple the notarization ticket
-5. Create a ZIP and optional DMG for distribution
+This builds the app in Release configuration, signs it with your Developer ID (re-signing to pin the
+designated requirement, with the entitlements), notarizes and staples it, checks it with
+`xcrun stapler validate` and Gatekeeper (`spctl`), and packages a ZIP and a notarized DMG. It asks
+no questions. Without notarization credentials it still builds, signs and packages, and says the
+result is not notarized; a release refuses to run in that state.
 
-### Full Release
+### Release
 
 ```bash
-./build.sh release
+./build.sh release --version=0.2.0 --notes="What changed"    # or: make release (picks the version with fzf)
 ```
 
-This will do everything above plus:
-1. Handle uncommitted changes
-2. Bump version in Xcode project
-3. Create git tag and push
-4. Create GitHub release with assets
-5. Update Homebrew tap
+A release never publishes anything it has not built and validated. It runs in three phases.
+
+**1. Preflight.** Nothing is changed until all of these pass:
+
+- The working tree is clean, untracked files included. A dirty tree is refused with the list of
+  changes; the release commits only the version bump.
+- The checkout is on `main`, after a `git fetch`, and is not behind `origin/main`. Local commits that
+  are not pushed yet are listed: they are pushed with the release.
+- This repo's local `user.email` is the noreply address the project commits under.
+- `gh` is installed and authenticated, `create-dmg` is installed, and `fzf` is installed when
+  `--version=` is not given.
+- The tap repo exists at `../homebrew-tap`, is on its default branch, is not behind its origin, holds
+  `Casks/macstats.rb` with exactly one `version "..."` and one `sha256 "..."` line, and has the same
+  local `user.email`.
+- A Developer ID Application identity for team `K542B2Z65M` is in the keychain, and the
+  `MacClipboard-Notarize` notarization profile is usable.
+- Sparkle's `generate_keys` and `sign_update` are found (packages resolved at the versions in
+  `Package.resolved`), the EdDSA key is in the login keychain, its public key equals `SUPublicEDKey`
+  in `MacStats/Info.plist`, and `sign_update` can sign with it. macOS may ask for keychain access
+  here: choose Always Allow (see [Updates (Sparkle)](#updates-sparkle)).
+- The version is `X.Y.Z`, newer than the latest tag, and neither its tag nor a GitHub release for it
+  exists yet.
+- The tests pass (`xcodebuild test -project MacStats.xcodeproj -scheme MacStats -destination 'platform=macOS'`).
+
+**2. Build and validate.** The version bump (`MARKETING_VERSION`, and `CURRENT_PROJECT_VERSION` one
+above the highest in the project) is written to `project.pbxproj` in the working tree only. Then the
+app is built, signed, notarized, stapled and validated; every executable inside the embedded
+frameworks must be signed by team `K542B2Z65M` with hardened runtime and a secure timestamp; the
+built app must report the new version and build; the DMG is created, notarized, stapled and
+validated. Notarization and the DMG are mandatory here: if either is missing, the release stops.
+Last, the ZIP is signed for Sparkle, the signature is verified (`sign_update --verify`), and
+`build/appcast.xml` is written and checked with `xmllint`.
+
+If anything fails up to this point, `project.pbxproj` is restored, so the tree is as clean as
+preflight found it and nothing was committed, tagged or pushed. Fix the cause and run it again.
+
+**3. Publish**, in this order:
+
+1. Commit the version bump (`Bump version to X.Y.Z`, only `project.pbxproj`).
+2. Tag `vX.Y.Z`.
+3. Push `main` and the tag together, atomically (`git push --atomic`), including any earlier unpushed commits.
+4. Create the GitHub release with the ZIP, the DMG and `appcast.xml` (`gh release create --verify-tag`).
+   From this moment installed copies (0.2.0 and later) start picking it up.
+5. Rewrite `version` and `sha256` in `../homebrew-tap/Casks/macstats.rb`, commit only that file
+   (`git commit -- Casks/macstats.rb`, so nothing else staged in the tap rides along), and push the tap.
+
+If a publish step fails, the script says which steps are done; finish the rest by hand in the order
+above. To abandon a release that stopped before the push, delete the local tag
+(`git tag -d vX.Y.Z`) and drop the bump commit (`git reset --hard HEAD~1`).
 
 ### Output Files
 
 After a successful build, you'll find:
-- `./build/MacStats.zip` - ZIP archive for sharing
-- `./build/MacStats-Installer.dmg` - DMG installer (if create-dmg is installed)
+- `./build/MacStats.zip` - ZIP archive of the stapled app, the file Sparkle installs
+- `./build/MacStats-Installer.dmg` - notarized DMG installer, the file the Homebrew cask installs
+- `./build/appcast.xml` - the Sparkle feed for this version (release mode only)
 
 The signed bundle is packaged into both of those and then removed from `./build/export/`, because
 macOS registers every `.app` it can see: a copy left there shows up as another "MacStats" in
@@ -107,12 +150,86 @@ Activity Monitor integration depends on. Pass `--keep-export` when you need the 
 ./build.sh --keep-export
 ```
 
-### Optional: Install create-dmg
+`make clean` deletes `build/`, including the last release's ZIP and DMG. `make run` does not.
 
-For a nicer DMG installer with drag-to-Applications:
+### create-dmg
+
+Required for releases, optional for a plain build:
 
 ```bash
 brew install create-dmg
+```
+
+## Updates (Sparkle)
+
+Release builds update themselves with [Sparkle 2](https://sparkle-project.org), silently: once a day
+they read `SUFeedURL` (`https://github.com/rakodev/mac-stats/releases/latest/download/appcast.xml`),
+download the ZIP it points at, check its EdDSA signature against `SUPublicEDKey` and its code
+signature against the installed app's, then install and relaunch with no UI. Updates are mandatory,
+so there is no setting. Dev builds and the test host never start the updater. 0.2.0 is the first
+version with Sparkle; older installs move only through `brew upgrade` or a manual download.
+
+The tools live in Sparkle's SwiftPM artifact, inside the DerivedData folder Xcode builds into:
+
+```bash
+SPARKLE_BIN="$(xcodebuild -project MacStats.xcodeproj -scheme MacStats -showBuildSettings 2>/dev/null \
+  | awk -F' = ' '$1 ~ /^ *BUILD_DIR$/ { print $2; exit }' | sed 's#/Build/Products$##')/SourcePackages/artifacts/sparkle/Sparkle/bin"
+"$SPARKLE_BIN/generate_keys" -p    # prints the public key, which must equal SUPublicEDKey
+```
+
+### The signing key
+
+- It lives in the login keychain of the release machine, as the generic password "Private key for
+  signing Sparkle updates" (service `https://sparkle-project.org`, account `ed25519`). Only its public
+  half is in the repo, as `SUPublicEDKey` in `MacStats/Info.plist`.
+- **Back it up** once, to somewhere offline (an encrypted drive or a password manager), never into
+  this repository or a synced folder: `"$SPARKLE_BIN/generate_keys" -x <file>` writes the private key
+  in plain text. On a new machine, `"$SPARKLE_BIN/generate_keys" -f <file>` imports it; delete the
+  file afterwards.
+- **Losing it is permanent**: every installed copy accepts only updates signed with this key, so
+  without it existing installs can never be updated again and each user would have to reinstall by
+  hand. Never run `generate_keys` without `-p` on a machine that should already hold the key: finding
+  none, it makes a new one. A release refuses to start when the keychain key does not match
+  `SUPublicEDKey`.
+- Sparkle's tools are ad hoc signed, so the keychain item trusts only the exact `generate_keys`
+  binary that created it. `sign_update`, and the tools of any newer Sparkle, ask once for access to
+  it: choose Always Allow. A release triggers that question in preflight, before anything is built.
+
+### The appcast
+
+`./build.sh release` writes `build/appcast.xml` with a single item: the version and build of the app
+it just built, its minimum macOS, and an enclosure pointing at
+`https://github.com/rakodev/mac-stats/releases/download/vX.Y.Z/MacStats.zip` with the ZIP's
+`sparkle:edSignature` and `length`. It is uploaded as a release asset, so the feed URL always serves
+the newest release's appcast. The ZIP is made with `ditto`, not `zip -r`, which would store the
+framework's symlinks as copies and break its signature.
+
+To check a published feed (this reads the key, so run it on the release machine):
+
+```bash
+cd "$(mktemp -d)"
+curl -fsSL -o appcast.xml https://github.com/rakodev/mac-stats/releases/latest/download/appcast.xml
+xmllint --noout appcast.xml && cat appcast.xml
+curl -fsSL -o MacStats.zip "$(xmllint --xpath 'string(//enclosure/@url)' appcast.xml)"
+"$SPARKLE_BIN/sign_update" --verify MacStats.zip \
+  "$(xmllint --xpath 'string(//enclosure/@*[local-name()="edSignature"])' appcast.xml)" && echo "signature OK"
+```
+
+### Signing Sparkle's helpers
+
+Sparkle ships `Autoupdate`, `Updater.app`, `Installer.xpc` and `Downloader.xpc` ad hoc signed, and
+Xcode's Developer ID export re-signs them. `build.sh` then re-signs only the main bundle, never with
+`--deep`, and stops if any executable under `Contents/Frameworks` is not signed by the team with
+hardened runtime and a secure timestamp. If that check ever fails, sign them by hand in this order,
+then the app (Sparkle's documentation, sandboxing page):
+
+```bash
+F=build/export/MacStats.app/Contents/Frameworks/Sparkle.framework
+codesign -f -s "$IDENTITY" -o runtime --timestamp "$F/Versions/B/XPCServices/Installer.xpc"
+codesign -f -s "$IDENTITY" -o runtime --timestamp --preserve-metadata=entitlements "$F/Versions/B/XPCServices/Downloader.xpc"
+codesign -f -s "$IDENTITY" -o runtime --timestamp "$F/Versions/B/Autoupdate"
+codesign -f -s "$IDENTITY" -o runtime --timestamp "$F/Versions/B/Updater.app"
+codesign -f -s "$IDENTITY" -o runtime --timestamp "$F"
 ```
 
 ## Distribution
@@ -121,9 +238,8 @@ brew install create-dmg
 
 | Method | Audience | Install Command |
 |--------|----------|-----------------|
-| GitHub Releases | Developers, early adopters | Download from releases page |
+| GitHub Releases | Everyone | Download the DMG from the releases page |
 | Homebrew Cask | Developers | `brew install --cask rakodev/tap/macstats` |
-| Direct Download | Everyone | Download from website |
 
 ## Homebrew Cask
 
@@ -135,7 +251,9 @@ brew tap rakodev/tap
 brew install --cask macstats
 ```
 
-The `build.sh release` script automatically updates the cask version and SHA256.
+`./build.sh release` updates the cask's `version` and `sha256` and pushes the tap. Edits to the cask's
+other stanzas are made by hand in the tap; the release commits whatever `Casks/macstats.rb` holds at
+that point along with the new version.
 
 ## Troubleshooting
 
@@ -164,9 +282,13 @@ Common issues:
 
 ### Verify Notarization Status
 
+`build.sh` already runs these checks and stops if one fails. To repeat them by hand:
+
 ```bash
-# build with --keep-export first, or unzip build/MacStats.zip somewhere
-spctl -a -vvv -t install ./build/export/MacStats.app
+./build.sh --keep-export
+xcrun stapler validate ./build/export/MacStats.app
+spctl -a -vvv -t install ./build/export/MacStats.app    # should show: source=Notarized Developer ID
+xcrun stapler validate ./build/MacStats-Installer.dmg
 ```
 
-Should show: `source=Notarized Developer ID`
+Delete `./build/export/MacStats.app` afterwards rather than leaving a second copy for macOS to find.

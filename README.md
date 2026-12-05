@@ -2,17 +2,19 @@
 
 Lightweight macOS menu bar app showing real-time CPU, Memory, Disk, and optional system health metrics. Built to be simple, accurate, and low overhead.
 
-![MacStats Demo](assets/demo.gif)
-
 ## Screenshots
 
-All optional stats enabled in the menu bar:
+All eight metrics in the menu bar, with high values coloured:
 
-![MacStats menu bar with all stats enabled](docs/assets/images/all-stats.png)
+![MacStats menu bar with all eight metrics, high values in amber](docs/assets/images/all-stats.png)
 
-Menu bar, detail popover, and settings:
+The popover, opened by clicking the menu bar item:
 
-![MacStats details and settings with all stats enabled](docs/assets/images/all-stats-details.png)
+![MacStats popover with CPU, Memory, Disk and Temperature cards](docs/assets/images/all-stats-details.png)
+
+Settings, with a live preview of the menu bar item:
+
+![MacStats Settings window](docs/assets/images/settings.png)
 
 ## Why
 You shouldn’t need a heavy multi‑window monitor just to glance at CPU and memory. MacStats gives you the essentials in the menu bar with optional detail on click.
@@ -21,12 +23,13 @@ You shouldn’t need a heavy multi‑window monitor just to glance at CPU and me
 
 * Live CPU %, Memory %, Disk % (main volume), and optional CPU temperature with matching SF Symbol icons in the menu bar
 * Choose exactly which stats appear in the menu bar; CPU, Memory, and Disk are on by default, while Temperature, Battery, Thermal Pressure, Memory Pressure, and Uptime are opt-in
-* Disk color thresholds (>=80% amber, >=90% red) and temperature thresholds (>=80 C amber, >=90 C red) in the popover
+* High values stand out: CPU, Memory and Disk turn amber from 80% and coral from 90%, temperature from 85 °C and 95 °C, in the popover and (a setting, on by default) in the menu bar; optional micro-bars under each value
 * Two display formats (Compact, Vertical) - both can include any enabled metrics
-* Click CPU, Memory, or Disk text to open Activity Monitor on the corresponding tab
+* Click CPU, Memory, or Disk in the popover to open Activity Monitor
 * Configurable refresh interval (1s / 2s / 5s / 10s)
-* Accurate memory calculation aligned with Activity Monitor (App Memory perspective)
+* Numbers that match the system: Memory is Activity Monitor's Memory Used, Disk counts purgeable space as free as Finder does, Uptime is time since boot
 * SwiftUI native UI, minimal footprint, universal binary (Apple Silicon + Intel)
+* Updates itself silently in the background (from 0.2.0)
 
 ## Installation
 
@@ -53,51 +56,52 @@ Download the latest release from [GitHub Releases](https://github.com/rakodev/ma
 
 ## Quick Start
 
-The status item appears in the menu bar. Left-click for the popover (detailed view + settings). In settings, use the metric checkboxes to choose exactly which stats are shown in the menu bar. CPU, Memory, and Disk start enabled; Temperature, Battery, Thermal Pressure, Memory Pressure, and Uptime start disabled.
+The status item appears in the menu bar. Left-click it for the detail popover; right-click for Settings and Quit. Settings also opens from the gear button in the popover, in its own window. Use its metric switches to choose exactly which stats are shown in the menu bar. CPU, Memory, and Disk start enabled; Temperature, Battery, Thermal Pressure, Memory Pressure, and Uptime start disabled.
 
 ## Display Formats
 
 Compact keeps things tight with icons beside values. Vertical stacks short labels above values.
 
-## Settings Persist
- 
-Automatically stored via `UserDefaults`: display format, refresh interval, temperature unit, theme preference, launch behavior, and metric visibility.
+## Settings
+
+Stored in `UserDefaults` and kept across relaunches: display format, refresh interval, temperature unit, which metrics are shown, and launch at login.
 
 ## Activity Monitor Integration
- 
-* Click CPU label → Opens Activity Monitor on CPU tab
-* Click Memory label → Opens Activity Monitor on Memory tab
-* Click Disk label → Opens Activity Monitor on Disk tab
-If Activity Monitor isn’t running it will be launched automatically.
+
+* Click CPU in the popover → Opens Activity Monitor on the CPU tab
+* Click Memory in the popover → Opens Activity Monitor on the Memory tab
+* Click Disk in the popover → Opens Activity Monitor on the Disk tab
+
+If Activity Monitor isn’t running it is launched. The first click asks for permission to control Activity Monitor (System Settings → Privacy & Security → Automation).
 
 ## Requirements
- 
-macOS 13.0+, Xcode 15+ (to build).
+
+macOS 13.0+ to run; Xcode 16+ to build.
 
 ## Build From Source
 
 ```bash
 git clone https://github.com/rakodev/mac-stats.git
 cd mac-stats
-make run       # build and run (development)
-make build     # release build (signed)
-make release   # full release: build, sign, notarize, GitHub release, Homebrew update
+make run       # build and launch the dev app ("MacStats Dev", its own bundle id, beside an installed copy)
+make test      # run the unit tests
+make build     # release build: signed, notarized, ZIP + DMG in build/
+make release   # preflight, build, notarize, validate, then tag, GitHub release and Homebrew update
 ```
 
-See [DISTRIBUTION.md](DISTRIBUTION.md) for signing and notarization setup.
+See [DISTRIBUTION.md](DISTRIBUTION.md) for signing, notarization and the release flow.
 
 ## Update
 
-### Homebrew
+From 0.2.0 on, MacStats keeps itself up to date automatically: it checks for new versions with [Sparkle](https://sparkle-project.org), installs them silently and relaunches. There is nothing to click.
+
+Copies older than 0.2.0 have no updater, so they need one manual update to get there:
 
 ```bash
-brew update
 brew upgrade --cask macstats
 ```
 
-### Direct Download
-
-Download the latest version from [GitHub Releases](https://github.com/rakodev/mac-stats/releases) and replace the app in your Applications folder.
+If you installed from a direct download, download the latest DMG from [GitHub Releases](https://github.com/rakodev/mac-stats/releases) once and replace the app in your Applications folder.
 
 ## Uninstall
 
@@ -117,14 +121,13 @@ defaults delete com.macstats.app 2>/dev/null || true
 ## Project Structure
 
 ```text
-MacStats/
-  MacStats/                  Core sources
-    SystemMonitor.swift      CPU + Memory + Disk + optional health metric collection
-    MenuBarController.swift  Status item + popover + formatting + Activity Monitor hooks
-    UserPreferences.swift    Persistence (UserDefaults)
-    ContentView.swift        SwiftUI views
-    MacStatsApp.swift        Entry point
+MacStats/          App sources (SwiftUI + AppKit)
+MacStatsTests/     Unit tests (make test)
+build.sh           Release build, notarization and publishing
+DISTRIBUTION.md    Signing, notarization and the release flow
 ```
+
+[CLAUDE.md](CLAUDE.md) describes each source file and the architecture.
 
 ## Technical Notes
 
@@ -136,13 +139,13 @@ Battery: Internal battery percentage and charging/plugged-in state via IOKit pow
 Thermal Pressure: `ProcessInfo.processInfo.thermalState`.  
 Memory Pressure: Dispatch memory pressure events, shown as Normal/Warning/Critical.  
 Uptime: `ProcessInfo.processInfo.systemUptime`.  
-Refresh: Timer driven (DispatchSource / Combine) using selected interval.  
-UI: SwiftUI embedded in `NSStatusItem` with a popover.
+Refresh: a `Timer` at the selected interval; sampling runs off the main thread.  
+UI: a custom `NSView` draws the menu bar item; the popover and Settings window are SwiftUI.
 
 ## Goals
 
 * Stay tiny (< a few MB, negligible runtime CPU)
-* Zero external heavy dependencies
+* One dependency, Sparkle, for updates; nothing else
 * Fast sample + format + paint cycle
 * Clear, glanceable text first; extra detail optional
 
