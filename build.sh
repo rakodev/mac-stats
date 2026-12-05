@@ -564,6 +564,12 @@ if command -v create-dmg &> /dev/null; then
     fi
     echo -e "${GREEN}✅ DMG created${NC}"
 
+    # Sign, notarize, staple, in that order only: codesign rewrites the image, which silently drops a
+    # ticket already stapled to it. The fixed identifier keeps the file name out of what is signed.
+    echo -e "${YELLOW}🔏 Signing DMG...${NC}"
+    codesign --force --sign "${DEVELOPER_ID}" --timestamp --identifier "com.macstats.installer" "${DMG_PATH}"
+    codesign --verify --verbose=2 "${DMG_PATH}"
+
     if [ "$SKIP_NOTARIZATION" = false ]; then
         echo -e "${YELLOW}📤 Notarizing DMG...${NC}"
         xcrun notarytool submit "${DMG_PATH}" \
@@ -571,6 +577,10 @@ if command -v create-dmg &> /dev/null; then
             --wait
         xcrun stapler staple "${DMG_PATH}"
         xcrun stapler validate "${DMG_PATH}"
+        # What Gatekeeper does when the download is opened: the one check that needs the signature
+        # and the ticket together, so it fails if either step above regresses.
+        spctl -a -t open --context context:primary-signature -vv "${DMG_PATH}" || \
+            fail "Gatekeeper rejected the DMG" "Expected accepted, with source=Notarized Developer ID"
         DMG_NOTARIZED=true
         echo -e "${GREEN}✅ DMG notarized and stapled${NC}"
     fi

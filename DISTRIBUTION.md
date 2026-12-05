@@ -74,7 +74,7 @@ This is stored securely in your macOS Keychain, not in any file.
 
 This builds the app in Release configuration, signs it with your Developer ID (re-signing to pin the
 designated requirement, with the entitlements), notarizes and staples it, checks it with
-`xcrun stapler validate` and Gatekeeper (`spctl`), and packages a ZIP and a notarized DMG. It asks
+`xcrun stapler validate` and Gatekeeper (`spctl`), and packages a ZIP and a signed, notarized DMG. It asks
 no questions. Without notarization credentials it still builds, signs and packages, and says the
 result is not notarized; a release refuses to run in that state.
 
@@ -112,8 +112,9 @@ A release never publishes anything it has not built and validated. It runs in th
 above the highest in the project) is written to `project.pbxproj` in the working tree only. Then the
 app is built, signed, notarized, stapled and validated; every executable inside the embedded
 frameworks must be signed by team `K542B2Z65M` with hardened runtime and a secure timestamp; the
-built app must report the new version and build; the DMG is created, notarized, stapled and
-validated. Notarization and the DMG are mandatory here: if either is missing, the release stops.
+built app must report the new version and build; the DMG is created, signed, notarized, stapled and
+accepted by Gatekeeper, in that order, since `codesign` drops a ticket already stapled to an image.
+Notarization and the DMG are mandatory here: if either is missing, the release stops.
 Last, the ZIP is signed for Sparkle, the signature is verified (`sign_update --verify`), and
 `build/appcast.xml` is written and checked with `xmllint`.
 
@@ -289,6 +290,7 @@ Common issues:
 xcrun stapler validate ./build/export/MacStats.app
 spctl -a -vvv -t install ./build/export/MacStats.app    # should show: source=Notarized Developer ID
 xcrun stapler validate ./build/MacStats-Installer.dmg
+spctl -a -t open --context context:primary-signature -vv ./build/MacStats-Installer.dmg   # accepted
 ```
 
 Delete `./build/export/MacStats.app` afterwards rather than leaving a second copy for macOS to find.
