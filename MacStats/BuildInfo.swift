@@ -22,6 +22,14 @@ enum BuildInfo {
     /// True for anything that is not a shipped release: a Debug build, however it was launched.
     static let isDevBuild: Bool = bundleIdentifier.hasSuffix(".dev") || isDebugBuild
 
+    /// True when `xcodebuild test` launched this process to host the unit tests rather than to be used.
+    static let isHostingTests: Bool = {
+        let environment = ProcessInfo.processInfo.environment
+        return environment["XCTestConfigurationFilePath"] != nil
+            || environment["XCTestBundlePath"] != nil
+            || environment["XCTestSessionIdentifier"] != nil
+    }()
+
     /// Short label shown in the UI so two copies running side by side are tellable apart.
     static var channelName: String {
         isDevBuild ? "Dev" : "Release"

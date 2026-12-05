@@ -34,6 +34,18 @@ enum Grid {
 enum Palette {
     static let top = NSColor(srgbRed: 0.29, green: 0.82, blue: 0.51, alpha: 1)
     static let bottom = NSColor(srgbRed: 0.06, green: 0.55, blue: 0.42, alpha: 1)
+    // Must match the popover's CPU, Memory and Disk colours, in the order the bars are drawn.
+    static let bars = [hex(0xFFAD85), hex(0x6FD6AE), hex(0x7CC3F5)]
+    static let outline = NSColor(srgbRed: 0, green: 0.16, blue: 0.12, alpha: 0.55)
+
+    private static func hex(_ value: UInt32) -> NSColor {
+        NSColor(
+            srgbRed: CGFloat((value >> 16) & 0xFF) / 255,
+            green: CGFloat((value >> 8) & 0xFF) / 255,
+            blue: CGFloat(value & 0xFF) / 255,
+            alpha: 1
+        )
+    }
 }
 
 /// The background gradient, painted over the whole rounded square.
@@ -48,13 +60,14 @@ func makeGradient() -> CGGradient {
 /// Three rising bars, drawn into `body` (the rounded square, already filled).
 ///
 /// A bar chart rather than a CPU chip or a gauge, because this has to survive being drawn 16
-/// points wide in a menu bar strip: three white blocks of different heights still say "readings"
-/// at that size, where a chip's pins and a gauge's needle are one grey smudge. Everything is a
-/// fraction of the body, so a 16 point icon and a 1024 point one are the same drawing rather than
-/// one resampled from the other.
+/// points wide in a menu bar strip: three blocks of different heights still say "readings" at that
+/// size, where a chip's pins and a gauge's needle are one grey smudge. Everything is a fraction of
+/// the body, so a 16 point icon and a 1024 point one are the same drawing rather than one
+/// resampled from the other.
 ///
-/// The heights are the app's three headline metrics in the order the menu bar draws them, which is
-/// a coincidence worth keeping: it is why there are three bars rather than four.
+/// The bars are the app's three headline metrics (CPU, Memory, Disk) in the order the menu bar
+/// draws them, in the colours the popover gives them: it is why there are three bars rather than
+/// four.
 func drawBars(in body: CGRect, size: CGFloat, context: CGContext) {
     // Measured against the body rather than eyeballed: the baseline plus the tallest bar has to
     // leave a margin at the top, or the tallest bar runs off the rounded square and is cut flat by
@@ -65,9 +78,10 @@ func drawBars(in body: CGRect, size: CGFloat, context: CGContext) {
     let totalWidth = barWidth * CGFloat(heights.count) + gap * CGFloat(heights.count - 1)
     let baseline = body.minY + body.height * 0.21
     let corner = barWidth * 0.34
+    // The ring is what separates mint and sky from the green; below 0.8 px it vanishes at 16 px.
+    let ring = max(body.width * 0.011, 0.8)
 
-    context.setFillColor(NSColor.white.cgColor)
-    for (index, heightFraction) in heights.enumerated() {
+    let bars = heights.enumerated().map { index, heightFraction in
         let x = body.midX - totalWidth / 2 + CGFloat(index) * (barWidth + gap)
         let bar = CGRect(
             x: x,
@@ -75,11 +89,22 @@ func drawBars(in body: CGRect, size: CGFloat, context: CGContext) {
             width: barWidth,
             height: body.height * heightFraction
         )
-        // Rounded at every corner rather than only at the top: at 16 points a bar is three pixels
+        // Rounded at every corner rather than only at the top: at 16 points a bar is two pixels
         // wide, and a shape with two square corners and two round ones reads as a rendering fault.
-        context.addPath(CGPath(roundedRect: bar, cornerWidth: corner, cornerHeight: corner, transform: nil))
+        return CGPath(roundedRect: bar, cornerWidth: corner, cornerHeight: corner, transform: nil)
     }
-    context.fillPath()
+
+    // Stroked at double width, then filled over: the ring lies outside and bars keep their width.
+    context.setStrokeColor(Palette.outline.cgColor)
+    context.setLineWidth(ring * 2)
+    for bar in bars { context.addPath(bar) }
+    context.strokePath()
+
+    for (bar, color) in zip(bars, Palette.bars) {
+        context.setFillColor(color.cgColor)
+        context.addPath(bar)
+        context.fillPath()
+    }
 }
 
 // MARK: - Rendering

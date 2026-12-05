@@ -2,26 +2,29 @@ import Foundation
 import IOKit
 import IOKit.hid
 import IOKit.ps
+import os
 
 // MARK: - System Statistics Models
 struct SystemStats {
-    let cpuUsage: Double
-    let memoryUsage: MemoryUsage
-    let diskUsage: DiskUsage
-    let temperature: TemperatureReading?
-    let battery: BatteryStatus?
-    let thermalPressure: ThermalPressureLevel
-    let memoryPressure: MemoryPressureLevel
-    let uptime: UptimeInfo
+    var cpuUsage: Double
+    var memoryUsage: MemoryUsage
+    var diskUsage: DiskUsage
+    var temperature: TemperatureReading?
+    var battery: BatteryStatus?
+    var thermalPressure: ThermalPressureLevel
+    var memoryPressure: MemoryPressureLevel
+    var uptime: UptimeInfo
 }
 
 struct MemoryUsage {
+    /// Activity Monitor's Memory Used, in bytes.
     let used: UInt64
     let total: UInt64
     let percentage: Double
 }
 
 struct DiskUsage {
+    /// Total minus Finder's available figure, which counts purgeable space as free.
     let used: UInt64
     let total: UInt64
     let percentage: Double
@@ -87,6 +90,7 @@ enum MemoryPressureLevel: String {
     }
 }
 
+/// Time since boot.
 struct UptimeInfo {
     let seconds: TimeInterval
 
@@ -116,238 +120,253 @@ struct UptimeInfo {
     }
 }
 
+/// The optional, comparatively costly readings the UI currently needs: each is
+/// (shown in the menu bar || popover open). CPU, memory, disk, pressures and uptime are always read.
+struct SamplingNeeds: Equatable {
+    var temperature: Bool
+    var battery: Bool
+
+    static let all = SamplingNeeds(temperature: true, battery: true)
+}
+
 // MARK: - System Monitor Class
+/// Main thread only. Samples on a private serial queue and publishes each result on main, in order.
 class SystemMonitor: ObservableObject {
-    @Published var currentStats = SystemStats(
-        cpuUsage: 0.0,
-        memoryUsage: MemoryUsage(used: 0, total: 0, percentage: 0.0),
-        diskUsage: DiskUsage(used: 0, total: 0, percentage: 0.0),
-        temperature: nil,
-        battery: nil,
-        thermalPressure: .unknown,
-        memoryPressure: .normal,
-        uptime: UptimeInfo(seconds: ProcessInfo.processInfo.systemUptime)
-    )
-    
+    @Published var currentStats: SystemStats
+
+    private static let minimumSampleSpacing: TimeInterval = 1
+
     private var timer: Timer?
     private var refreshInterval: TimeInterval = 2.0
-    
-    // For CPU calculation
-    private var previousCPUInfo: [natural_t]?
-    private let temperatureReader = TemperatureReader()
-    private let memoryPressureQueue = DispatchQueue(label: "com.macstats.memory-pressure", qos: .utility)
-    private var memoryPressureSource: DispatchSourceMemoryPressure?
-    private let memoryPressureLock = NSLock()
-    private var currentMemoryPressure: MemoryPressureLevel = .normal
-    
+    private var samplingNeeds = SamplingNeeds.all
+    private var lastFullSampleTime: TimeInterval?
+    private let samplingQueue = DispatchQueue(label: "com.macstats.sampling", qos: .utility)
+    private let sampler: Sampler
+
     init() {
-        startMemoryPressureMonitoring()
+        let initialStats = SystemStats(
+            cpuUsage: 0.0,
+            memoryUsage: MemoryUsage(used: 0, total: 0, percentage: 0.0),
+            diskUsage: DiskUsage(used: 0, total: 0, percentage: 0.0),
+            temperature: nil,
+            battery: nil,
+            thermalPressure: .unknown,
+            memoryPressure: .normal,
+            uptime: Sampler.readUptime() ?? UptimeInfo(seconds: 0)
+        )
+        currentStats = initialStats
+        sampler = Sampler(initialStats: initialStats)
         startMonitoring()
     }
-    
+
     deinit {
-        memoryPressureSource?.cancel()
-        stopMonitoring()
+        timer?.invalidate()
     }
-    
+
     func startMonitoring() {
-        timer = Timer.scheduledTimer(withTimeInterval: refreshInterval, repeats: true) { _ in
-            self.updateStats()
+        guard timer == nil else { return }
+        let timer = Timer(timeInterval: refreshInterval, repeats: true) { [weak self] _ in
+            self?.sampleAll()
         }
-        updateStats() // Initial update
+        timer.tolerance = refreshInterval / 10
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+
+        let now = ProcessInfo.processInfo.systemUptime
+        if let last = lastFullSampleTime, now - last < Self.minimumSampleSpacing { return }
+        sampleAll()
     }
-    
+
     func stopMonitoring() {
         timer?.invalidate()
         timer = nil
     }
-    
+
+    /// Readings that turn on are read at once; readings that are off are skipped on ticks and keep
+    /// their last value.
+    func updateSamplingNeeds(_ needs: SamplingNeeds) {
+        guard needs != samplingNeeds else { return }
+        let readTemperature = needs.temperature && !samplingNeeds.temperature
+        let readBattery = needs.battery && !samplingNeeds.battery
+        samplingNeeds = needs
+
+        samplingQueue.async { [weak self, sampler] in
+            sampler.needs = needs
+            guard readTemperature || readBattery else { return }
+            let stats = sampler.refresh(temperature: readTemperature, battery: readBattery)
+            DispatchQueue.main.async { self?.currentStats = stats }
+        }
+    }
+
     func updateRefreshInterval(_ interval: TimeInterval) {
+        let interval = max(Self.minimumSampleSpacing, interval)
+        guard interval != refreshInterval else { return }
         refreshInterval = interval
+        guard timer != nil else { return }
         stopMonitoring()
         startMonitoring()
     }
-    
-    private func updateStats() {
-        DispatchQueue.global(qos: .background).async {
-            let cpuUsage = self.getCPUUsage()
-            let memoryUsage = self.getMemoryUsage()
-            let diskUsage = self.getDiskUsage()
-            let temperature = self.temperatureReader.cpuTemperature()
-            let battery = self.getBatteryStatus()
-            let thermalPressure = ThermalPressureLevel(ProcessInfo.processInfo.thermalState)
-            let memoryPressure = self.getCurrentMemoryPressure()
-            let uptime = UptimeInfo(seconds: ProcessInfo.processInfo.systemUptime)
-            
-            DispatchQueue.main.async {
-                self.currentStats = SystemStats(
-                    cpuUsage: cpuUsage,
-                    memoryUsage: memoryUsage,
-                    diskUsage: diskUsage,
-                    temperature: temperature,
-                    battery: battery,
-                    thermalPressure: thermalPressure,
-                    memoryPressure: memoryPressure,
-                    uptime: uptime
-                )
-            }
+
+    private func sampleAll() {
+        lastFullSampleTime = ProcessInfo.processInfo.systemUptime
+        samplingQueue.async { [weak self, sampler] in
+            let stats = sampler.sampleAll()
+            DispatchQueue.main.async { self?.currentStats = stats }
         }
     }
+}
 
-    private func startMemoryPressureMonitoring() {
-        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical], queue: memoryPressureQueue)
-        source.setEventHandler { [weak self, weak source] in
-            guard let event = source?.data else { return }
-            if event.contains(.critical) {
-                self?.setCurrentMemoryPressure(.critical)
-            } else if event.contains(.warning) {
-                self?.setCurrentMemoryPressure(.warning)
-            } else if event.contains(.normal) {
-                self?.setCurrentMemoryPressure(.normal)
-            }
+// MARK: - Sampler
+/// Used only on the monitor's sampling queue. Holds the last published stats so a skipped or
+/// failed reading keeps its previous value.
+private final class Sampler {
+    var needs = SamplingNeeds.all
+
+    private var stats: SystemStats
+    private var previousCPUTicks: [CoreTicks]?
+    private var lastDiskReadTime: TimeInterval?
+    // Finder's free-space figure costs about 11 ms of CPU per read; the plain free figure costs 0.01 ms.
+    private static let diskReadSpacing: TimeInterval = 60
+    private let host = mach_host_self()
+    private let pageSize = UInt64(vm_kernel_page_size)
+    private let physicalMemory = ProcessInfo.processInfo.physicalMemory
+    private let temperatureReader = TemperatureReader()
+    private var reportedFailures = Set<String>()
+    private static let logger = Logger(subsystem: BuildInfo.bundleIdentifier, category: "Sampling")
+
+    init(initialStats: SystemStats) {
+        stats = initialStats
+    }
+
+    deinit {
+        mach_port_deallocate(mach_task_self_, host)
+    }
+
+    func sampleAll() -> SystemStats {
+        if let cpuUsage = readCPUUsage() { stats.cpuUsage = cpuUsage }
+        if let memoryUsage = readMemoryUsage() { stats.memoryUsage = memoryUsage }
+        let now = ProcessInfo.processInfo.systemUptime
+        if lastDiskReadTime.map({ now - $0 >= Self.diskReadSpacing }) ?? true, let diskUsage = readDiskUsage() {
+            stats.diskUsage = diskUsage
+            lastDiskReadTime = now
         }
-        source.resume()
-        memoryPressureSource = source
+        if needs.temperature { stats.temperature = temperatureReader.cpuTemperature() }
+        if needs.battery { stats.battery = Self.readBattery() }
+        stats.thermalPressure = ThermalPressureLevel(ProcessInfo.processInfo.thermalState)
+        if let memoryPressure = readMemoryPressure() { stats.memoryPressure = memoryPressure }
+        if let uptime = Self.readUptime() { stats.uptime = uptime }
+        return stats
     }
 
-    private func getCurrentMemoryPressure() -> MemoryPressureLevel {
-        memoryPressureLock.lock()
-        defer { memoryPressureLock.unlock() }
-        return currentMemoryPressure
+    func refresh(temperature: Bool, battery: Bool) -> SystemStats {
+        if temperature { stats.temperature = temperatureReader.cpuTemperature() }
+        if battery { stats.battery = Self.readBattery() }
+        return stats
     }
 
-    private func setCurrentMemoryPressure(_ pressure: MemoryPressureLevel) {
-        memoryPressureLock.lock()
-        currentMemoryPressure = pressure
-        memoryPressureLock.unlock()
+    private func reportFailure(_ reading: String, _ detail: String) {
+        guard reportedFailures.insert(reading).inserted else { return }
+        Self.logger.error("Reading \(reading, privacy: .public) failed: \(detail, privacy: .public)")
     }
-    
-    // MARK: - CPU Usage Calculation
-    private func getCPUUsage() -> Double {
-        return getSystemWideCPUUsage()
-    }
-    
-    private func getSystemWideCPUUsage() -> Double {
-        var cpuInfo: processor_info_array_t!
-        var numCpuInfo: mach_msg_type_number_t = 0
-        var numCpus: natural_t = 0
-        
-        let result = host_processor_info(mach_host_self(),
-                                       PROCESSOR_CPU_LOAD_INFO,
-                                       &numCpus,
-                                       &cpuInfo,
-                                       &numCpuInfo)
-        
-        guard result == KERN_SUCCESS else {
-            return 0.0
+
+    // MARK: CPU
+    private func readCPUUsage() -> Double? {
+        var cpuInfo: processor_info_array_t?
+        var cpuInfoCount: mach_msg_type_number_t = 0
+        var cpuCount: natural_t = 0
+
+        let result = host_processor_info(host, PROCESSOR_CPU_LOAD_INFO, &cpuCount, &cpuInfo, &cpuInfoCount)
+        guard result == KERN_SUCCESS, let cpuInfo else {
+            reportFailure("cpu", "host_processor_info returned \(result)")
+            return nil
         }
-        
         defer {
-            vm_deallocate(mach_task_self_, vm_address_t(bitPattern: cpuInfo), vm_size_t(numCpuInfo))
+            let bytes = vm_size_t(cpuInfoCount) * vm_size_t(MemoryLayout<integer_t>.stride)
+            vm_deallocate(mach_task_self_, vm_address_t(bitPattern: cpuInfo), bytes)
         }
-        
-        var totalUsage: Double = 0.0
-        let cpuStateMax = Int(CPU_STATE_MAX)
-        
-        // Calculate current total ticks for all CPUs
-        var currentTotalTicks: [natural_t] = Array(repeating: 0, count: cpuStateMax)
-        
-        for i in 0..<Int(numCpus) {
-            let cpuLoadInfo = cpuInfo.advanced(by: i * cpuStateMax)
-            for j in 0..<cpuStateMax {
-                currentTotalTicks[j] += natural_t(cpuLoadInfo[j])
-            }
+
+        let stateCount = Int(CPU_STATE_MAX)
+        let ticks = (0..<Int(cpuCount)).map { core -> CoreTicks in
+            let load = cpuInfo.advanced(by: core * stateCount)
+            return CoreTicks(
+                user: UInt32(bitPattern: load[Int(CPU_STATE_USER)]),
+                system: UInt32(bitPattern: load[Int(CPU_STATE_SYSTEM)]),
+                idle: UInt32(bitPattern: load[Int(CPU_STATE_IDLE)]),
+                nice: UInt32(bitPattern: load[Int(CPU_STATE_NICE)])
+            )
         }
-        
-        if let previousTicks = previousCPUInfo {
-            // Calculate differences since last measurement
-            let userDiff = currentTotalTicks[Int(CPU_STATE_USER)] - previousTicks[Int(CPU_STATE_USER)]
-            let systemDiff = currentTotalTicks[Int(CPU_STATE_SYSTEM)] - previousTicks[Int(CPU_STATE_SYSTEM)]
-            let niceDiff = currentTotalTicks[Int(CPU_STATE_NICE)] - previousTicks[Int(CPU_STATE_NICE)]
-            let idleDiff = currentTotalTicks[Int(CPU_STATE_IDLE)] - previousTicks[Int(CPU_STATE_IDLE)]
-            
-            let totalDiff = userDiff + systemDiff + niceDiff + idleDiff
-            
-            if totalDiff > 0 {
-                let usedDiff = userDiff + systemDiff + niceDiff
-                totalUsage = (Double(usedDiff) / Double(totalDiff)) * 100.0
-            }
-        }
-        
-        // Store current values for next calculation
-        previousCPUInfo = currentTotalTicks
-        
-        return max(0.0, min(100.0, totalUsage))
+
+        let usage = CPULoad.usage(previous: previousCPUTicks, current: ticks)
+        previousCPUTicks = ticks
+        return usage
     }
-    
-    // MARK: - Memory Usage Calculation
-    private func getMemoryUsage() -> MemoryUsage {
-        return getSystemWideMemoryUsage()
-    }
-    
-    private func getSystemWideMemoryUsage() -> MemoryUsage {
+
+    // MARK: Memory
+    private func readMemoryUsage() -> MemoryUsage? {
         var vmStats = vm_statistics64()
-        var infoCount = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.size / MemoryLayout<integer_t>.size)
-        
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64_data_t>.stride / MemoryLayout<integer_t>.stride)
         let result = withUnsafeMutablePointer(to: &vmStats) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: 1) {
-                host_statistics64(mach_host_self(), HOST_VM_INFO64, $0, &infoCount)
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics64(host, HOST_VM_INFO64, $0, &count)
             }
         }
-        
         guard result == KERN_SUCCESS else {
-            return MemoryUsage(used: 0, total: 0, percentage: 0.0)
+            reportFailure("memory", "host_statistics64 returned \(result)")
+            return nil
         }
-        
-        let pageSize = UInt64(vm_kernel_page_size)
-        let totalMemory = ProcessInfo.processInfo.physicalMemory
-        
-        // Calculate memory usage to match Activity Monitor's "App Memory"
-    _ = UInt64(vmStats.free_count) // free pages not needed for Activity Monitor style metric
-    let activePages = UInt64(vmStats.active_count)
-    _ = UInt64(vmStats.inactive_count) // inactive not part of App Memory calculation
-    let wiredPages = UInt64(vmStats.wire_count)
-    let compressedPages = UInt64(vmStats.compressor_page_count)
-    _ = UInt64(vmStats.speculative_count) // speculative not used
-        
-        // App Memory = Active + Wired + Compressed (matches Activity Monitor's "App Memory")
-        // This excludes inactive, free, and speculative memory which are not actively used by apps
-        let appMemory = (activePages + wiredPages + compressedPages) * pageSize
-        
-        let percentage = Double(appMemory) / Double(totalMemory) * 100.0
-        
-        return MemoryUsage(
-            used: appMemory,
-            total: totalMemory,
-            percentage: max(0.0, min(100.0, percentage))
+
+        let used = MemoryUsage.memoryUsedBytes(
+            internalPages: UInt64(vmStats.internal_page_count),
+            purgeablePages: UInt64(vmStats.purgeable_count),
+            wiredPages: UInt64(vmStats.wire_count),
+            compressedPages: UInt64(vmStats.compressor_page_count),
+            pageSize: pageSize
         )
+        return MemoryUsage(used: used, total: physicalMemory)
     }
 
-    // MARK: - Disk Usage
-    private func getDiskUsage() -> DiskUsage {
-        let path = "/" // main volume
-        do {
-            let attrs = try FileManager.default.attributesOfFileSystem(forPath: path)
-            if let totalSpace = attrs[.systemSize] as? NSNumber,
-               let freeSpace = attrs[.systemFreeSize] as? NSNumber {
-                let total = totalSpace.uint64Value
-                let free = freeSpace.uint64Value
-                let used = total > free ? (total - free) : 0
-                let percentage = total > 0 ? (Double(used) / Double(total)) * 100.0 : 0.0
-                return DiskUsage(
-                    used: used,
-                    total: total,
-                    percentage: max(0.0, min(100.0, percentage))
-                )
-            }
-        } catch {
-            // ignore, fall through
+    private func readMemoryPressure() -> MemoryPressureLevel? {
+        var level: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        guard sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 else {
+            reportFailure("memory pressure", String(cString: strerror(errno)))
+            return nil
         }
-        return DiskUsage(used: 0, total: 0, percentage: 0.0)
+        return MemoryPressureLevel(kernelLevel: level)
     }
 
-    // MARK: - Battery Status
-    private func getBatteryStatus() -> BatteryStatus? {
+    // MARK: Disk
+    private func readDiskUsage() -> DiskUsage? {
+        do {
+            // A fresh URL each time: resource values are cached on the URL instance.
+            let values = try URL(fileURLWithPath: "/").resourceValues(forKeys: [
+                .volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey
+            ])
+            guard let total = values.volumeTotalCapacity,
+                  let available = values.volumeAvailableCapacityForImportantUsage else {
+                reportFailure("disk", "volume capacity unavailable")
+                return nil
+            }
+            return DiskUsage(total: UInt64(max(0, total)), available: UInt64(max(0, available)))
+        } catch {
+            reportFailure("disk", error.localizedDescription)
+            return nil
+        }
+    }
+
+    // MARK: Uptime
+    static func readUptime() -> UptimeInfo? {
+        var bootTime = timeval()
+        var size = MemoryLayout<timeval>.size
+        var mib: [Int32] = [CTL_KERN, KERN_BOOTTIME]
+        guard sysctl(&mib, u_int(mib.count), &bootTime, &size, nil, 0) == 0, bootTime.tv_sec > 0 else {
+            return nil
+        }
+        return UptimeInfo(bootTime: bootTime, now: Date())
+    }
+
+    // MARK: Battery
+    private static func readBattery() -> BatteryStatus? {
         guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
               let sources = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] else {
             return nil
@@ -383,54 +402,34 @@ class SystemMonitor: ObservableObject {
 }
 
 // MARK: - Utility Extensions
-extension MemoryUsage {
-    var usedGB: Double {
-        return Double(used) / (1024 * 1024 * 1024)
-    }
-    
-    var totalGB: Double {
-        return Double(total) / (1024 * 1024 * 1024)
-    }
-    
-    var formattedUsed: String {
-        if used < 1024 * 1024 * 1024 {
-            return String(format: "%.1fMB", Double(used) / (1024 * 1024))
-        } else {
-            return String(format: "%.1fGB", usedGB)
-        }
-    }
-    
-    var formattedTotal: String {
-        return String(format: "%.1fGB", totalGB)
+private extension ByteCountFormatter {
+    /// Locale-aware, and "0 KB" rather than the default "Zero KB".
+    static func sizes(_ style: CountStyle) -> ByteCountFormatter {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = style
+        formatter.allowsNonnumericFormatting = false
+        return formatter
     }
 }
 
+/// Binary units, as Activity Monitor shows memory.
+extension MemoryUsage {
+    private static let formatter = ByteCountFormatter.sizes(.memory)
+    var formattedUsed: String { Self.formatter.string(fromByteCount: Int64(clamping: used)) }
+    var formattedTotal: String { Self.formatter.string(fromByteCount: Int64(clamping: total)) }
+}
+
+/// Decimal units, as Finder shows disk sizes.
 extension DiskUsage {
-    var usedGB: Double { Double(used) / (1024 * 1024 * 1024) }
-    var totalGB: Double { Double(total) / (1024 * 1024 * 1024) }
-    var formattedUsed: String {
-        if used < 1024 * 1024 * 1024 {
-            return String(format: "%.1fMB", Double(used) / (1024 * 1024))
-        } else {
-            return String(format: "%.1fGB", usedGB)
-        }
-    }
-    var formattedTotal: String { String(format: "%.1fGB", totalGB) }
+    private static let formatter = ByteCountFormatter.sizes(.file)
+    var usedGB: Double { Double(used) / 1_000_000_000 }
+    var totalGB: Double { Double(total) / 1_000_000_000 }
+    var formattedUsed: String { Self.formatter.string(fromByteCount: Int64(clamping: used)) }
+    var formattedTotal: String { Self.formatter.string(fromByteCount: Int64(clamping: total)) }
 }
 
 extension TemperatureReading {
-    func value(in unit: TemperatureUnit) -> Double {
-        switch unit {
-        case .celsius:
-            return celsius
-        case .fahrenheit:
-            return (celsius * 9.0 / 5.0) + 32.0
-        }
-    }
-
-    func formatted(unit: TemperatureUnit) -> String {
-        String(format: "%.1f %@", value(in: unit), unit.symbol)
-    }
+    func formatted(unit: TemperatureUnit) -> String { unit.formatted(celsius: celsius) }
 }
 
 // MARK: - Temperature Readers
@@ -501,7 +500,7 @@ private final class AppleSiliconTemperatureReader {
 }
 
 // MARK: - SMC Temperature Reader
-private final class SMCTemperatureReader {
+final class SMCTemperatureReader {
     private struct SMCVersion {
         var major: UInt8 = 0
         var minor: UInt8 = 0
@@ -564,6 +563,8 @@ private final class SMCTemperatureReader {
         var version = SMCVersion()
         var powerLimitData = SMCPowerLimitData()
         var keyInfo = SMCKeyInfo()
+        // Swift packs the next field into SMCKeyInfo's tail padding; C does not, and AppleSMC rejects any size but 80.
+        var padding: UInt16 = 0
         var result: UInt8 = 0
         var status: UInt8 = 0
         var data8: UInt8 = 0
@@ -599,7 +600,7 @@ private final class SMCTemperatureReader {
 
         for sensor in temperatureSensors {
             guard let value = readValue(forKey: sensor.key),
-                  let celsius = decodeTemperature(value),
+                  let celsius = Self.decodeTemperature(dataType: value.dataType, bytes: value.bytes),
                   celsius > 0,
                   celsius < 130 else {
                 continue
@@ -675,18 +676,19 @@ private final class SMCTemperatureReader {
         }
     }
 
-    private func decodeTemperature(_ value: SMCValue) -> Double? {
-        switch value.dataType {
+    /// `sp78` is big-endian fixed point; `flt ` is a little-endian Float.
+    static func decodeTemperature(dataType: String, bytes: [UInt8]) -> Double? {
+        switch dataType {
         case "sp78":
-            guard value.bytes.count >= 2 else { return nil }
-            let rawValue = UInt16(value.bytes[0]) << 8 | UInt16(value.bytes[1])
+            guard bytes.count >= 2 else { return nil }
+            let rawValue = UInt16(bytes[0]) << 8 | UInt16(bytes[1])
             return Double(Int16(bitPattern: rawValue)) / 256.0
         case "flt ":
-            guard value.bytes.count >= 4 else { return nil }
-            let rawValue = UInt32(value.bytes[0]) << 24 |
-                UInt32(value.bytes[1]) << 16 |
-                UInt32(value.bytes[2]) << 8 |
-                UInt32(value.bytes[3])
+            guard bytes.count >= 4 else { return nil }
+            let rawValue = UInt32(bytes[3]) << 24 |
+                UInt32(bytes[2]) << 16 |
+                UInt32(bytes[1]) << 8 |
+                UInt32(bytes[0])
             return Double(Float(bitPattern: rawValue))
         default:
             return nil

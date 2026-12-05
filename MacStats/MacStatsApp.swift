@@ -1,65 +1,54 @@
 import SwiftUI
-import ServiceManagement
 
 @main
 struct MacStatsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
-    
+
+    // An `App` needs a scene, and a Settings scene is the one that opens no window at launch. The real
+    // Settings window is `MenuBarController`'s, so the scene's Cmd-, command is removed with it.
     var body: some Scene {
-        // Menu bar only app - need at least one scene but we'll hide it
-        WindowGroup {
+        Settings {
             EmptyView()
         }
-        .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentSize)
-        .defaultSize(width: 1, height: 1)
+        .commands {
+            CommandGroup(replacing: .appSettings) {}
+        }
     }
 }
 
 // MARK: - App Delegate
 class AppDelegate: NSObject, NSApplicationDelegate {
-    private var menuBarController: MenuBarController!
+    private(set) static weak var current: AppDelegate?
+    private(set) var menuBarController: MenuBarController?
     private var terminationSignalSource: DispatchSourceSignal?
+    private var inPlaceUpdateWatcher: InPlaceUpdateWatcher?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Hide dock icon since this is a menu bar only app
+        AppDelegate.current = self
         NSApp.setActivationPolicy(.accessory)
 
+        // The test host is the Debug app under the dev copy's bundle id: a normal launch would quit that
+        // copy, add a second status item and write its preferences.
+        guard !BuildInfo.isHostingTests else { return }
+
         installTerminationSignalHandler()
+        inPlaceUpdateWatcher = InPlaceUpdateWatcher()
+        // Sparkle quits and relaunches the app itself; the watcher must not start a second copy alongside.
+        SoftwareUpdater.shared.start { [weak self] in
+            self?.inPlaceUpdateWatcher?.stop()
+            self?.inPlaceUpdateWatcher = nil
+        }
+
+        menuBarController = MenuBarController()
+        // Only once this copy has its own status item, so a copy that fails to start never leaves
+        // the user with none.
         terminateOtherInstances()
 
-        // Hide any existing windows
-        NSApp.windows.forEach { window in
-            window.close()
+        // An upgrade replaces the bundle the login item points at, and registering again repairs it.
+        // Only the registration repeats, never the choice: a user who switched it off stays off.
+        if UserPreferencesManager.shared.wantsLaunchAtLogin {
+            LoginItem.setEnabled(true)
         }
-
-        // Initialize menu bar controller
-        menuBarController = MenuBarController()
-
-        // A new version means the bundle on disk was replaced, which leaves the login item
-        // pointing at a bundle that no longer exists. Re-registering repairs it. Only the
-        // registration is repeated: forcing the preference back to true here used to switch
-        // launch at login on again for anyone who had deliberately turned it off, on every
-        // single upgrade. A fresh install still defaults to on through UserPreferencesManager.
-        let currentVersion = BuildInfo.shortVersion
-        let lastVersion = UserDefaults.standard.string(forKey: "lastAppVersion") ?? ""
-        if currentVersion != lastVersion {
-            UserDefaults.standard.set(currentVersion, forKey: "lastAppVersion")
-        }
-
-        // Register login item if enabled.
-        //
-        // Never from a dev build: `SMAppService.mainApp` registers the bundle that is running, so
-        // a dev build would hand macOS a path inside DerivedData to launch at every login, and
-        // that path stops existing the next time the build directory is cleaned.
-        if UserPreferencesManager.shared.launchAtLogin && !BuildInfo.isDevBuild {
-            DispatchQueue.global(qos: .utility).async {
-                try? SMAppService.mainApp.register()
-            }
-        }
-
-        // Prevent app from terminating when last window closes
-        NSApp.delegate = self
     }
 
     /// Turn SIGTERM into an orderly AppKit shutdown.

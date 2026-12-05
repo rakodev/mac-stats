@@ -1,33 +1,77 @@
 import SwiftUI
 
-/// Every preference the app has, hosted in its own window rather than inside the popover.
-///
-/// The popover used to grow a collapsible settings block under the metrics, so preferences and
-/// readings competed for the same height and the popover ran off the bottom of the screen once
-/// the optional metrics were on. Settings are also what the status item's right-click menu
-/// promises, and that item used to put up a "not yet implemented" alert.
-///
-/// `MenuBarController` owns the window; this view only reads and writes preferences through it.
+/// Every preference, hosted in its own window by `MenuBarController`.
 struct SettingsView: View {
-    @ObservedObject var controller: MenuBarController
-    @ObservedObject var preferences: UserPreferencesManager
+    static let windowSize = CGSize(width: 440, height: 640)
+    static let minimumSize = CGSize(width: 400, height: 420)
 
-    /// Closes the hosting window. The title bar's close button does the same thing.
+    /// Fixed readings for the preview, with memory high enough to show the warning colour.
+    static let sampleStats = SystemStats(
+        cpuUsage: 23,
+        memoryUsage: MemoryUsage(used: 14_430_000_000, total: 17_179_869_184, percentage: 84),
+        diskUsage: DiskUsage(used: 480_000_000_000, total: 1_000_000_000_000, percentage: 48),
+        temperature: TemperatureReading(celsius: 52, sensorName: "CPU Die"),
+        battery: BatteryStatus(percentage: 76, isCharging: false, isCharged: false, isPluggedIn: false),
+        thermalPressure: .nominal,
+        memoryPressure: .normal,
+        uptime: UptimeInfo(seconds: 3 * 86_400 + 4 * 3_600)
+    )
+
+    @ObservedObject var preferences: UserPreferencesManager
     let onDismiss: () -> Void
 
-    private let labelWidth: CGFloat = 80
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    displaySection
-                    metricsSection
-                    generalSection
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    preview
                 }
-                .padding(20)
-                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Section("Menu Bar") {
+                    Picker("Format", selection: $preferences.displayFormat) {
+                        ForEach(DisplayFormat.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle("Colour values when high", isOn: $preferences.highlightsHighValues)
+                    Toggle("Show a bar under each value", isOn: $preferences.showsMicroBars)
+                }
+
+                Section {
+                    ForEach(MetricKind.allCases) { kind in
+                        metricToggle(kind)
+                    }
+                } header: {
+                    Text("Metrics")
+                } footer: {
+                    Text(preferences.visibleMetrics.count == 1
+                         ? "The last metric stays on, so there is always something to click."
+                         : "Each metric adds width to the menu bar item.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
+                Section("General") {
+                    Picker("Refresh every", selection: $preferences.refreshInterval) {
+                        ForEach(RefreshInterval.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                    }
+                    Picker("Temperature", selection: $preferences.temperatureUnit) {
+                        ForEach(TemperatureUnit.allCases, id: \.self) { Text("°\($0.symbol)").tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Toggle(isOn: Binding(
+                        get: { preferences.launchAtLogin },
+                        set: { preferences.setLaunchAtLogin($0) }
+                    )) {
+                        Text("Launch at login")
+                        if BuildInfo.isDevBuild {
+                            Text("A dev build never registers a login item: it would point macOS at a build product.")
+                        }
+                    }
+                    .disabled(BuildInfo.isDevBuild)
+                }
             }
+            .formStyle(.grouped)
+            .toggleStyle(.switch)
 
             Divider()
 
@@ -35,133 +79,54 @@ struct SettingsView: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
         }
-        .frame(minWidth: 380, minHeight: 420)
+        .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
     }
 
-    // MARK: - Display
+    // MARK: - Preview
 
-    private var displaySection: some View {
-        SettingsSection("Display") {
-            HStack {
-                Text("Format:")
-                    .foregroundColor(.secondary)
-                    .frame(width: labelWidth, alignment: .leading)
-                Picker("", selection: Binding(
-                    get: { controller.displayFormat },
-                    set: { newFormat in
-                        controller.displayFormat = newFormat
-                        preferences.displayFormat = newFormat
-                        controller.updateStatusItemTitle()
-                    }
-                )) {
-                    ForEach(DisplayFormat.allCases, id: \.self) { format in
-                        Text(format.displayName).tag(format)
-                    }
-                }
-                .pickerStyle(.menu)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+    /// The real status item view, following the settings; shrunk when it outgrows the window.
+    private var preview: some View {
+        let kinds = preferences.orderedVisibleMetrics
+        let itemSize = CGSize(width: StatusItemView.width(for: preferences.displayFormat, kinds: kinds) + 20, height: NSStatusBar.system.thickness + 12)
+        let item = MenuBarItemPreview(
+            metrics: kinds.map { StatusItemView.Metric(kind: $0, stats: Self.sampleStats, unit: preferences.temperatureUnit) },
+            format: preferences.displayFormat,
+            highlightsHighValues: preferences.highlightsHighValues,
+            showsMicroBars: preferences.showsMicroBars
+        )
+        .frame(width: itemSize.width - 20, height: itemSize.height - 12)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color(.cardFill)))
 
-            HStack {
-                Text("Refresh:")
-                    .foregroundColor(.secondary)
-                    .frame(width: labelWidth, alignment: .leading)
-                Picker("", selection: Binding(
-                    get: { controller.refreshInterval },
-                    set: { newInterval in
-                        controller.refreshInterval = newInterval
-                        preferences.refreshInterval = newInterval.rawValue
-                        controller.systemMonitor.updateRefreshInterval(newInterval.rawValue)
-                    }
-                )) {
-                    ForEach(RefreshInterval.allCases, id: \.self) { interval in
-                        Text(interval.displayName).tag(interval)
-                    }
-                }
-                .pickerStyle(.menu)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        return VStack(spacing: 6) {
+            GeometryReader { geometry in
+                item
+                    .scaleEffect(min(1, geometry.size.width / itemSize.width))
+                    .frame(width: geometry.size.width, height: geometry.size.height)
             }
-
-            HStack {
-                Text("Temp Unit:")
-                    .foregroundColor(.secondary)
-                    .frame(width: labelWidth, alignment: .leading)
-                Picker("", selection: Binding(
-                    get: { controller.temperatureUnit },
-                    set: { newUnit in
-                        controller.temperatureUnit = newUnit
-                        preferences.temperatureUnit = newUnit
-                        controller.updateStatusItemTitle()
-                    }
-                )) {
-                    ForEach(TemperatureUnit.allCases, id: \.self) { unit in
-                        Text(unit.rawValue).tag(unit)
-                    }
-                }
-                .pickerStyle(.menu)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            .frame(height: itemSize.height)
+            Text("Menu bar preview, with sample values")
+                .font(.caption)
+                .foregroundColor(.secondary)
         }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Metrics
 
-    private var metricsSection: some View {
-        SettingsSection("Menu Bar Metrics") {
-            HStack(alignment: .top, spacing: 24) {
-                VStack(alignment: .leading, spacing: 6) {
-                    metricToggle("CPU", get: { preferences.showCPU }, set: { preferences.showCPU = $0 })
-                    metricToggle("Memory", get: { preferences.showMemory }, set: { preferences.showMemory = $0 })
-                    metricToggle("Disk", get: { preferences.showDisk }, set: { preferences.showDisk = $0 })
-                    metricToggle("Temperature", get: { preferences.showTemperature }, set: { preferences.showTemperature = $0 })
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    metricToggle("Battery", get: { preferences.showBattery }, set: { preferences.showBattery = $0 })
-                    metricToggle("Thermal Pressure", get: { preferences.showThermalPressure }, set: { preferences.showThermalPressure = $0 })
-                    metricToggle("Memory Pressure", get: { preferences.showMemoryPressure }, set: { preferences.showMemoryPressure = $0 })
-                    metricToggle("Uptime", get: { preferences.showUptime }, set: { preferences.showUptime = $0 })
-                }
-            }
-
-            Text("At least one metric stays visible. Each one adds width to the menu bar item.")
-                .font(.caption)
-                .foregroundColor(.secondary)
-        }
-    }
-
-    /// Turning a metric off recreates the status item, and the last one cannot be turned off at
-    /// all: an empty status item leaves nothing to click on to get back here.
-    private func metricToggle(_ title: String, get: @escaping () -> Bool, set: @escaping (Bool) -> Void) -> some View {
-        Toggle(title, isOn: Binding(
-            get: get,
-            set: { newValue in
-                if !newValue && !controller.canDisableVisibleMetric() {
-                    controller.showLastMetricWarning()
-                    return
-                }
-                set(newValue)
-                controller.updateStatusItemTitle()
-            }
-        ))
-        .toggleStyle(.checkbox)
-    }
-
-    // MARK: - General
-
-    private var generalSection: some View {
-        SettingsSection("General") {
-            Toggle("Launch at login", isOn: Binding(
-                get: { preferences.launchAtLogin },
-                set: { preferences.launchAtLogin = $0 }
-            ))
-            .toggleStyle(.checkbox)
-
-            if BuildInfo.isDevBuild {
-                Text("A dev build never registers a login item: it would point macOS at a build product.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+    private func metricToggle(_ kind: MetricKind) -> some View {
+        Toggle(isOn: Binding(
+            get: { preferences.isVisible(kind) },
+            set: { preferences.setVisible(kind, $0) }
+        )) {
+            Label {
+                Text(kind.title)
+            } icon: {
+                MetricChip(symbolName: kind.symbolName, color: kind.color, size: 20)
             }
         }
+        .disabled(preferences.visibleMetrics == [kind])
     }
 
     // MARK: - Footer
@@ -182,27 +147,22 @@ struct SettingsView: View {
 
 // MARK: - Building Blocks
 
-private struct SettingsSection<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: Content
+private struct MenuBarItemPreview: NSViewRepresentable {
+    let metrics: [StatusItemView.Metric]
+    let format: DisplayFormat
+    let highlightsHighValues: Bool
+    let showsMicroBars: Bool
 
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
+    func makeNSView(context: Context) -> StatusItemView {
+        StatusItemView(frame: .zero)
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.headline)
-            content
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    func updateNSView(_ view: StatusItemView, context: Context) {
+        view.update(metrics: metrics, format: format, highlightsHighValues: highlightsHighValues, showsMicroBars: showsMicroBars)
     }
 }
 
-/// Small "Dev" / "Release" tag so the running build is never in doubt. A dev build and the
-/// installed release run side by side under different bundle ids and draw identical numbers.
+/// Tells a dev build and the installed release apart: side by side they draw identical numbers.
 struct BuildChannelBadge: View {
     var body: some View {
         Text(BuildInfo.channelName)
@@ -218,3 +178,12 @@ struct BuildChannelBadge: View {
             .accessibilityLabel(Text("Build channel: \(BuildInfo.channelName)"))
     }
 }
+
+#if DEBUG
+#Preview("Settings") {
+    SettingsView(
+        preferences: UserPreferencesManager(defaults: UserDefaults(suiteName: "MacStatsPreview") ?? .standard),
+        onDismiss: {}
+    )
+}
+#endif

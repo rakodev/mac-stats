@@ -1,188 +1,29 @@
 import Foundation
 import Combine
-import Cocoa
 import ServiceManagement
+import os
 
-// MARK: - User Preferences Manager
-class UserPreferencesManager: ObservableObject {
-    static let shared = UserPreferencesManager()
-    
-    @Published var displayFormat: DisplayFormat {
-        didSet {
-            UserDefaults.standard.set(displayFormat.rawValue, forKey: "displayFormat")
-        }
-    }
-    
-    @Published var refreshInterval: Double {
-        didSet {
-            UserDefaults.standard.set(refreshInterval, forKey: "refreshInterval")
-        }
-    }
+enum DisplayFormat: String, CaseIterable {
+    case compact = "Compact"
+    case vertical = "Vertical"
 
-    @Published var temperatureUnit: TemperatureUnit {
-        didSet {
-            UserDefaults.standard.set(temperatureUnit.rawValue, forKey: "temperatureUnit")
-        }
-    }
-    
-    @Published var launchAtLogin: Bool {
-        didSet {
-            UserDefaults.standard.set(launchAtLogin, forKey: "launchAtLogin")
-            updateLaunchAtLogin()
-        }
-    }
-    
-    @Published var showInDock: Bool {
-        didSet {
-            UserDefaults.standard.set(showInDock, forKey: "showInDock")
-            updateDockVisibility()
-        }
-    }
-    
-    // Visibility toggles for individual metrics
-    @Published var showCPU: Bool {
-        didSet { UserDefaults.standard.set(showCPU, forKey: "showCPU") }
-    }
-    @Published var showMemory: Bool {
-        didSet { UserDefaults.standard.set(showMemory, forKey: "showMemory") }
-    }
-    @Published var showDisk: Bool {
-        didSet { UserDefaults.standard.set(showDisk, forKey: "showDisk") }
-    }
-    @Published var showTemperature: Bool {
-        didSet { UserDefaults.standard.set(showTemperature, forKey: "showTemperature") }
-    }
-    @Published var showBattery: Bool {
-        didSet { UserDefaults.standard.set(showBattery, forKey: "showBattery") }
-    }
-    @Published var showThermalPressure: Bool {
-        didSet { UserDefaults.standard.set(showThermalPressure, forKey: "showThermalPressure") }
-    }
-    @Published var showMemoryPressure: Bool {
-        didSet { UserDefaults.standard.set(showMemoryPressure, forKey: "showMemoryPressure") }
-    }
-    @Published var showUptime: Bool {
-        didSet { UserDefaults.standard.set(showUptime, forKey: "showUptime") }
-    }
-    
-    private init() {
-        // Load saved preferences or use defaults
-        if let savedFormat = UserDefaults.standard.string(forKey: "displayFormat"),
-           let format = DisplayFormat(rawValue: savedFormat) {
-            self.displayFormat = format
-        } else {
-            self.displayFormat = .vertical
-            UserDefaults.standard.set(DisplayFormat.vertical.rawValue, forKey: "displayFormat")
-        }
-        
-        let savedInterval = UserDefaults.standard.double(forKey: "refreshInterval")
-        self.refreshInterval = savedInterval > 0 ? savedInterval : 2.0
-
-        if let savedUnit = UserDefaults.standard.string(forKey: "temperatureUnit"),
-           let unit = TemperatureUnit(rawValue: savedUnit) {
-            self.temperatureUnit = unit
-        } else {
-            self.temperatureUnit = .celsius
-            UserDefaults.standard.set(TemperatureUnit.celsius.rawValue, forKey: "temperatureUnit")
-        }
-        
-        self.launchAtLogin = UserDefaults.standard.object(forKey: "launchAtLogin") as? Bool ?? true
-        self.showInDock = UserDefaults.standard.bool(forKey: "showInDock")
-        self.showCPU = UserDefaults.standard.object(forKey: "showCPU") as? Bool ?? true
-        self.showMemory = UserDefaults.standard.object(forKey: "showMemory") as? Bool ?? true
-        self.showDisk = UserDefaults.standard.object(forKey: "showDisk") as? Bool ?? true
-        self.showTemperature = UserDefaults.standard.object(forKey: "showTemperature") as? Bool ?? false
-        self.showBattery = UserDefaults.standard.object(forKey: "showBattery") as? Bool ?? false
-        self.showThermalPressure = UserDefaults.standard.object(forKey: "showThermalPressure") as? Bool ?? false
-        self.showMemoryPressure = UserDefaults.standard.object(forKey: "showMemoryPressure") as? Bool ?? false
-        self.showUptime = UserDefaults.standard.object(forKey: "showUptime") as? Bool ?? false
-    }
-    
-    private func updateLaunchAtLogin() {
-        // `SMAppService.mainApp` registers whichever bundle is running, so a dev build would ask
-        // macOS to launch a DerivedData build product at every login. The preference is still
-        // stored, it just takes effect for the installed app. See BuildInfo.
-        guard !BuildInfo.isDevBuild else {
-            print("Skipping login item update for a dev build (\(BuildInfo.bundleIdentifier))")
-            return
-        }
-
-        let shouldEnable = launchAtLogin
-        DispatchQueue.global(qos: .utility).async {
-            do {
-                if shouldEnable {
-                    try SMAppService.mainApp.register()
-                } else {
-                    try SMAppService.mainApp.unregister()
-                }
-            } catch {
-                print("Failed to update login item: \(error.localizedDescription)")
-            }
-        }
-    }
-    
-    private func updateDockVisibility() {
-        DispatchQueue.main.async {
-            if self.showInDock {
-                NSApp.setActivationPolicy(.regular)
-            } else {
-                NSApp.setActivationPolicy(.accessory)
-            }
-        }
-    }
-    
-    func resetToDefaults() {
-        displayFormat = .compact
-        refreshInterval = 2.0
-        temperatureUnit = .celsius
-        launchAtLogin = true
-        showInDock = false
-        showCPU = true
-        showMemory = true
-        showDisk = true
-        showTemperature = false
-        showBattery = false
-        showThermalPressure = false
-        showMemoryPressure = false
-        showUptime = false
-    }
+    var displayName: String { rawValue }
 }
 
-// MARK: - Theme Manager
-class ThemeManager: ObservableObject {
-    static let shared = ThemeManager()
-    
-    @Published var currentTheme: Theme = .system
-    
-    private init() {
-        if let savedTheme = UserDefaults.standard.string(forKey: "theme"),
-           let theme = Theme(rawValue: savedTheme) {
-            self.currentTheme = theme
-        }
-    }
-    
-    func setTheme(_ theme: Theme) {
-        currentTheme = theme
-        UserDefaults.standard.set(theme.rawValue, forKey: "theme")
-        applyTheme()
-    }
-    
-    private func applyTheme() {
-        switch currentTheme {
-        case .light:
-            NSApp.appearance = NSAppearance(named: .aqua)
-        case .dark:
-            NSApp.appearance = NSAppearance(named: .darkAqua)
-        case .system:
-            NSApp.appearance = nil
-        }
-    }
-}
+enum RefreshInterval: Double, CaseIterable {
+    case oneSecond = 1.0
+    case twoSeconds = 2.0
+    case fiveSeconds = 5.0
+    case tenSeconds = 10.0
 
-enum Theme: String, CaseIterable {
-    case light = "Light"
-    case dark = "Dark"
-    case system = "System"
+    var displayName: String {
+        switch self {
+        case .oneSecond: return "1 second"
+        case .twoSeconds: return "2 seconds"
+        case .fiveSeconds: return "5 seconds"
+        case .tenSeconds: return "10 seconds"
+        }
+    }
 }
 
 enum TemperatureUnit: String, CaseIterable {
@@ -193,6 +34,164 @@ enum TemperatureUnit: String, CaseIterable {
         switch self {
         case .celsius: return "C"
         case .fahrenheit: return "F"
+        }
+    }
+
+    /// Readings are always sampled in Celsius.
+    func value(fromCelsius celsius: Double) -> Double {
+        switch self {
+        case .celsius: return celsius
+        case .fahrenheit: return celsius * 9 / 5 + 32
+        }
+    }
+
+    /// "44 °C", rounded the way the menu bar rounds its "44°".
+    func formatted(celsius: Double) -> String {
+        let value = value(fromCelsius: celsius)
+        guard value.isFinite else { return "-- °\(symbol)" }
+        return String(format: "%.0f °%@", value.rounded(), symbol)
+    }
+}
+
+/// The app's only preference store. Each value is written to `UserDefaults` when it changes, under the
+/// keys earlier versions used, so an upgrade keeps the user's settings.
+final class UserPreferencesManager: ObservableObject {
+    static let shared = UserPreferencesManager(defaults: .standard)
+
+    private enum Key {
+        static let displayFormat = "displayFormat"
+        static let refreshInterval = "refreshInterval"
+        static let temperatureUnit = "temperatureUnit"
+        static let launchAtLogin = "launchAtLogin"
+        static let highlightsHighValues = "highlightHighValues"
+        static let showsMicroBars = "showMicroBars"
+    }
+
+    private let defaults: UserDefaults
+
+    @Published var displayFormat: DisplayFormat {
+        didSet { defaults.set(displayFormat.rawValue, forKey: Key.displayFormat) }
+    }
+
+    @Published var refreshInterval: RefreshInterval {
+        didSet { defaults.set(refreshInterval.rawValue, forKey: Key.refreshInterval) }
+    }
+
+    @Published var temperatureUnit: TemperatureUnit {
+        didSet { defaults.set(temperatureUnit.rawValue, forKey: Key.temperatureUnit) }
+    }
+
+    /// Menu bar values turn amber or coral when high; otherwise the item stays monochrome.
+    @Published var highlightsHighValues: Bool {
+        didSet { defaults.set(highlightsHighValues, forKey: Key.highlightsHighValues) }
+    }
+
+    /// A thin bar under each menu bar value.
+    @Published var showsMicroBars: Bool {
+        didSet { defaults.set(showsMicroBars, forKey: Key.showsMicroBars) }
+    }
+
+    /// Never empty: an empty status item leaves nothing to click to get back to Settings.
+    @Published private(set) var visibleMetrics: Set<MetricKind>
+
+    /// What macOS will do at login, read from the system: the user can switch it off in System Settings.
+    @Published private(set) var launchAtLogin: Bool
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        displayFormat = defaults.string(forKey: Key.displayFormat).flatMap(DisplayFormat.init(rawValue:)) ?? .vertical
+        refreshInterval = RefreshInterval(rawValue: defaults.double(forKey: Key.refreshInterval)) ?? .twoSeconds
+        temperatureUnit = defaults.string(forKey: Key.temperatureUnit).flatMap(TemperatureUnit.init(rawValue:)) ?? .celsius
+        highlightsHighValues = defaults.object(forKey: Key.highlightsHighValues) as? Bool ?? true
+        showsMicroBars = defaults.object(forKey: Key.showsMicroBars) as? Bool ?? false
+
+        let visible = MetricKind.allCases.filter { defaults.object(forKey: $0.defaultsKey) as? Bool ?? $0.isVisibleByDefault }
+        visibleMetrics = visible.isEmpty ? [.cpu] : Set(visible)
+
+        launchAtLogin = LoginItem.isEnabled
+    }
+
+    /// In menu bar order.
+    var orderedVisibleMetrics: [MetricKind] {
+        MetricKind.allCases.filter { visibleMetrics.contains($0) }
+    }
+
+    func isVisible(_ kind: MetricKind) -> Bool {
+        visibleMetrics.contains(kind)
+    }
+
+    /// Returns false, changing nothing, when asked to hide the last visible metric.
+    @discardableResult
+    func setVisible(_ kind: MetricKind, _ visible: Bool) -> Bool {
+        guard visible || visibleMetrics != [kind] else {
+            // A checkbox that already flipped itself redraws with the kept value.
+            objectWillChange.send()
+            return false
+        }
+        guard visibleMetrics.contains(kind) != visible else { return true }
+
+        if visible {
+            visibleMetrics.insert(kind)
+        } else {
+            visibleMetrics.remove(kind)
+        }
+        defaults.set(visible, forKey: kind.defaultsKey)
+        return true
+    }
+
+    /// The user's last choice, on for a fresh install. Launch registers again when it is set, since an
+    /// upgrade replaces the bundle the login item points at.
+    var wantsLaunchAtLogin: Bool {
+        defaults.object(forKey: Key.launchAtLogin) as? Bool ?? true
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Key.launchAtLogin)
+        launchAtLogin = enabled
+        LoginItem.setEnabled(enabled) { [weak self] needsApproval in
+            guard let self else { return }
+            refreshLaunchAtLogin()
+            if needsApproval && wantsLaunchAtLogin {
+                SMAppService.openSystemSettingsLoginItems()
+            }
+        }
+    }
+
+    func refreshLaunchAtLogin() {
+        launchAtLogin = LoginItem.isEnabled
+    }
+}
+
+/// `SMAppService.mainApp` registers whichever bundle is running, so a dev build never registers: its
+/// DerivedData path stops existing the next time the build folder is cleaned.
+enum LoginItem {
+    private static let logger = Logger(subsystem: BuildInfo.bundleIdentifier, category: "LoginItem")
+    // Serial, so a quick on-then-off cannot land in the other order.
+    private static let queue = DispatchQueue(label: "com.macstats.login-item", qos: .utility)
+
+    static var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
+
+    /// Runs off the main thread, since it waits on a system daemon. `completion` runs on the main queue,
+    /// told whether only System Settings can finish the job: there the user had switched the item off.
+    static func setEnabled(_ enabled: Bool, completion: @escaping (_ needsApproval: Bool) -> Void = { _ in }) {
+        guard !BuildInfo.isDevBuild else {
+            logger.info("Not changing the login item from a dev build")
+            DispatchQueue.main.async { completion(false) }
+            return
+        }
+
+        queue.async {
+            do {
+                if enabled {
+                    try SMAppService.mainApp.register()
+                } else {
+                    try SMAppService.mainApp.unregister()
+                }
+            } catch {
+                logger.error("Could not \(enabled ? "register" : "unregister", privacy: .public) the login item: \(error.localizedDescription, privacy: .public)")
+            }
+            let needsApproval = enabled && SMAppService.mainApp.status == .requiresApproval
+            DispatchQueue.main.async { completion(needsApproval) }
         }
     }
 }

@@ -3,39 +3,64 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 56;
+	objectVersion = 77;
 	objects = {
 
 /* Begin PBXBuildFile section */
-		1D1E6B3A2B123A4000000001 /* MacStatsApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1E6B392B123A4000000001 /* MacStatsApp.swift */; };
-		1D1E6B3C2B123A4000000001 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1E6B3B2B123A4000000001 /* ContentView.swift */; };
-		1D1E6B3E2B123A4100000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1D1E6B3D2B123A4100000001 /* Assets.xcassets */; };
-		1D1E6B412B123A4100000001 /* Preview Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1D1E6B402B123A4100000001 /* Preview Assets.xcassets */; };
-		1D1E6B482B123A5000000001 /* SystemMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1E6B472B123A5000000001 /* SystemMonitor.swift */; };
-		1D1E6B4A2B123A6000000001 /* MenuBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1E6B492B123A6000000001 /* MenuBarController.swift */; };
-		1D1E6B4C2B123A7000000009 /* BuildInfo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1E6B4B2B123A7000000009 /* BuildInfo.swift */; };
-		1D1E6B4C2B123A7000000001 /* UserPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D1E6B4B2B123A7000000001 /* UserPreferences.swift */; };
-		STATUSITEMVIEW /* StatusItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = STATUSITEMVIEW_REF /* StatusItemView.swift */; };
-		SETTINGSVIEW /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = SETTINGSVIEW_REF /* SettingsView.swift */; };
+		1D1E6B622B123A9000000001 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 1D1E6B612B123A9000000001 /* Sparkle */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		1D1E6B562B123A8000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 1D1E6B2E2B123A4000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1D1E6B352B123A4000000001;
+			remoteInfo = MacStats;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		1D1E6B362B123A4000000001 /* MacStats.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MacStats.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		1D1E6B392B123A4000000001 /* MacStatsApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacStatsApp.swift; sourceTree = "<group>"; };
-		1D1E6B3B2B123A4000000001 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
-		1D1E6B3D2B123A4100000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		1D1E6B402B123A4100000001 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
-		1D1E6B422B123A4100000001 /* MacStats.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = MacStats.entitlements; sourceTree = "<group>"; };
-		1D1E6B472B123A5000000001 /* SystemMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMonitor.swift; sourceTree = "<group>"; };
-		1D1E6B492B123A6000000001 /* MenuBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarController.swift; sourceTree = "<group>"; };
-		1D1E6B4B2B123A7000000009 /* BuildInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildInfo.swift; sourceTree = "<group>"; };
-		1D1E6B4B2B123A7000000001 /* UserPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserPreferences.swift; sourceTree = "<group>"; };
-		STATUSITEMVIEW_REF /* StatusItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusItemView.swift; sourceTree = "<group>"; };
-		SETTINGSVIEW_REF /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		1D1E6B512B123A8000000001 /* MacStatsTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MacStatsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		1D1E6B632B123A9000000001 /* Exceptions for "MacStats" folder in "MacStats" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 1D1E6B352B123A4000000001 /* MacStats */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		1D1E6B382B123A4000000001 /* MacStats */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				1D1E6B632B123A9000000001 /* Exceptions for "MacStats" folder in "MacStats" target */,
+			);
+			path = MacStats;
+			sourceTree = "<group>";
+		};
+		1D1E6B502B123A8000000001 /* MacStatsTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MacStatsTests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		1D1E6B332B123A4000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1D1E6B622B123A9000000001 /* Sparkle in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1D1E6B542B123A8000000001 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -49,6 +74,7 @@
 			isa = PBXGroup;
 			children = (
 				1D1E6B382B123A4000000001 /* MacStats */,
+				1D1E6B502B123A8000000001 /* MacStatsTests */,
 				1D1E6B372B123A4000000001 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -57,34 +83,9 @@
 			isa = PBXGroup;
 			children = (
 				1D1E6B362B123A4000000001 /* MacStats.app */,
+				1D1E6B512B123A8000000001 /* MacStatsTests.xctest */,
 			);
 			name = Products;
-			sourceTree = "<group>";
-		};
-		1D1E6B382B123A4000000001 /* MacStats */ = {
-			isa = PBXGroup;
-			children = (
-				1D1E6B392B123A4000000001 /* MacStatsApp.swift */,
-				1D1E6B3B2B123A4000000001 /* ContentView.swift */,
-				1D1E6B472B123A5000000001 /* SystemMonitor.swift */,
-				1D1E6B492B123A6000000001 /* MenuBarController.swift */,
-				1D1E6B4B2B123A7000000009 /* BuildInfo.swift */,
-				1D1E6B4B2B123A7000000001 /* UserPreferences.swift */,
-				STATUSITEMVIEW_REF /* StatusItemView.swift */,
-				SETTINGSVIEW_REF /* SettingsView.swift */,
-				1D1E6B3D2B123A4100000001 /* Assets.xcassets */,
-				1D1E6B422B123A4100000001 /* MacStats.entitlements */,
-				1D1E6B3F2B123A4100000001 /* Preview Content */,
-			);
-			path = MacStats;
-			sourceTree = "<group>";
-		};
-		1D1E6B3F2B123A4100000001 /* Preview Content */ = {
-			isa = PBXGroup;
-			children = (
-				1D1E6B402B123A4100000001 /* Preview Assets.xcassets */,
-			);
-			path = "Preview Content";
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -102,10 +103,39 @@
 			);
 			dependencies = (
 			);
+			fileSystemSynchronizedGroups = (
+				1D1E6B382B123A4000000001 /* MacStats */,
+			);
 			name = MacStats;
+			packageProductDependencies = (
+				1D1E6B612B123A9000000001 /* Sparkle */,
+			);
 			productName = MacStats;
 			productReference = 1D1E6B362B123A4000000001 /* MacStats.app */;
 			productType = "com.apple.product-type.application";
+		};
+		1D1E6B522B123A8000000001 /* MacStatsTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1D1E6B582B123A8000000001 /* Build configuration list for PBXNativeTarget "MacStatsTests" */;
+			buildPhases = (
+				1D1E6B532B123A8000000001 /* Sources */,
+				1D1E6B542B123A8000000001 /* Frameworks */,
+				1D1E6B552B123A8000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				1D1E6B572B123A8000000001 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				1D1E6B502B123A8000000001 /* MacStatsTests */,
+			);
+			name = MacStatsTests;
+			packageProductDependencies = (
+			);
+			productName = MacStatsTests;
+			productReference = 1D1E6B512B123A8000000001 /* MacStatsTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -120,10 +150,13 @@
 					1D1E6B352B123A4000000001 = {
 						CreatedOnToolsVersion = 15.0;
 					};
+					1D1E6B522B123A8000000001 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = 1D1E6B352B123A4000000001;
+					};
 				};
 			};
 			buildConfigurationList = 1D1E6B312B123A4000000001 /* Build configuration list for PBXProject "MacStats" */;
-			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -131,11 +164,17 @@
 				Base,
 			);
 			mainGroup = 1D1E6B2D2B123A4000000001;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				1D1E6B602B123A9000000001 /* XCRemoteSwiftPackageReference "Sparkle" */,
+			);
+			preferredProjectObjectVersion = 77;
 			productRefGroup = 1D1E6B372B123A4000000001 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
 				1D1E6B352B123A4000000001 /* MacStats */,
+				1D1E6B522B123A8000000001 /* MacStatsTests */,
 			);
 		};
 /* End PBXProject section */
@@ -145,8 +184,13 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				1D1E6B412B123A4100000001 /* Preview Assets.xcassets in Resources */,
-				1D1E6B3E2B123A4100000001 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1D1E6B552B123A8000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -157,18 +201,25 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				1D1E6B3C2B123A4000000001 /* ContentView.swift in Sources */,
-				1D1E6B482B123A5000000001 /* SystemMonitor.swift in Sources */,
-				1D1E6B4A2B123A6000000001 /* MenuBarController.swift in Sources */,
-				1D1E6B4C2B123A7000000009 /* BuildInfo.swift in Sources */,
-				1D1E6B4C2B123A7000000001 /* UserPreferences.swift in Sources */,
-				1D1E6B3A2B123A4000000001 /* MacStatsApp.swift in Sources */,
-				STATUSITEMVIEW /* StatusItemView.swift in Sources */,
-				SETTINGSVIEW /* SettingsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1D1E6B532B123A8000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		1D1E6B572B123A8000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1D1E6B352B123A4000000001 /* MacStats */;
+			targetProxy = 1D1E6B562B123A8000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		1D1E6B432B123A4100000001 /* Debug */ = {
@@ -301,7 +352,8 @@
 				DEVELOPMENT_ASSET_PATHS = "\"MacStats/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Mac Stats Dev";
+				INFOPLIST_FILE = MacStats/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "MacStats Dev";
 				INFOPLIST_KEY_NSAppleEventsUsageDescription = "MacStats opens Activity Monitor on the matching tab when you click a metric in the popover.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
@@ -330,7 +382,8 @@
 				DEVELOPMENT_ASSET_PATHS = "\"MacStats/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Mac Stats";
+				INFOPLIST_FILE = MacStats/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = MacStats;
 				INFOPLIST_KEY_NSAppleEventsUsageDescription = "MacStats opens Activity Monitor on the matching tab when you click a metric in the popover.";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.utilities";
 				INFOPLIST_KEY_LSUIElement = YES;
@@ -344,6 +397,36 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		1D1E6B592B123A8000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.macstats.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MacStats.app/Contents/MacOS/MacStats";
+			};
+			name = Debug;
+		};
+		1D1E6B5A2B123A8000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.macstats.app.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/MacStats.app/Contents/MacOS/MacStats";
 			};
 			name = Release;
 		};
@@ -368,7 +451,35 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		1D1E6B582B123A8000000001 /* Build configuration list for PBXNativeTarget "MacStatsTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1D1E6B592B123A8000000001 /* Debug */,
+				1D1E6B5A2B123A8000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		1D1E6B602B123A9000000001 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.10.1;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		1D1E6B612B123A9000000001 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 1D1E6B602B123A9000000001 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 1D1E6B2E2B123A4000000001 /* Project object */;
 }

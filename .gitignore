@@ -14,9 +14,8 @@ DerivedData/
 *.dmg
 *.zip
 
-# Swift Package Manager
+# Swift Package Manager (Package.resolved is committed: it pins Sparkle for releases)
 .swiftpm/
-Package.resolved
 
 # CocoaPods (if used)
 Pods/
